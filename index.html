@@ -3728,9 +3728,11 @@ function extractKeysFromCardLines(cardLines) {
   const keys = new Set();
 
   for (const t of texts) {
-    // 1) Full title string (exact match against 出力表記)
+    // 1) Full title string (exact match against 出力表記; ignore 7th+ segments like "/ Shift" or "/ Motion" after OFF PLAY)
     if (t.includes("/")) {
-      keys.add("FULL:" + normalizeFbdKey(t));
+      const segs = t.split("/");
+      const baseTitle = segs.length > 6 ? segs.slice(0, 6).join("/") : t;
+      keys.add("FULL:" + normalizeFbdKey(baseTitle));
     }
     // 2) YYMMDD vs Opponent #No (e.g. "Waseda 261031 vs Hosei #40 / ...")
     const m1 = t.match(/(\d{6}\s+vs\s+[^/#]+?)\s*#\s*(\d+)/i);
