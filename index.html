@@ -2312,6 +2312,15 @@
               <option value="Pass">Pass</option>
             </select>
           </label>
+          <label class="pb-field">Motion / Shift
+            <select id="pbMotionShift" style="min-width:110px;">
+              <option value="">すべて</option>
+              <option value="motion">Motion</option>
+              <option value="shift">Shift</option>
+              <option value="both">Motion-Shift</option>
+              <option value="none">なし</option>
+            </select>
+          </label>
           <button type="button" class="sc-btn-ghost" id="pbResetSearch" style="padding:6px 10px;font-size:12px;color:#DC2626;">条件リセット</button>
         </div>
 
@@ -2545,6 +2554,13 @@ async function handleExcelFile(file) {
       } else {
         d.play_type_d = d.type || "";
       }
+
+      // Capture OFF FORM(B) for Shift detection (ignore spaces in header name)
+      const formBIdx = head.findIndex(h => {
+        const k = h.replace(/\s+/g, "");
+        return k === "OFFFORM(B)" || k === "FORMATIONB";
+      });
+      d.shift = (formBIdx >= 0 && r[formBIdx] != null) ? String(r[formBIdx]).trim() : "";
 
       const opp = d.opp_team || cleanName || "Game";
       d.game = opp;
@@ -2848,6 +2864,7 @@ function setupDataset(json) {
       form: form,
       raw_form: String(p.form ?? p["OFF FORM"] ?? "").trim(),
       motion: String(p.motion ?? p["MOTION"] ?? "").trim(),
+      shift: String(p.shift ?? p["OFF FORM(B)"] ?? p["OFF FORM (B)"] ?? "").trim(),
       off_play: String(p.off_play || p["OFF PLAY"] || "UNKNOWN").trim(),
       type: type,
       play_type_d: String(p.play_type_d || p["PLAY TYPE (D)"] || type || "").trim(),
@@ -3390,7 +3407,7 @@ function buildScriptFor(mode) {
               <td>${escapeHtml(r.situation)} <span style="color:var(--text-muted);font-size:12px;">· ${r.yard}</span></td>
               <td>${r.hash ? escapeHtml(r.hash) : dash}</td>
               <td>${r.personnel ? escapeHtml(r.personnel) : dash}</td>
-              <td>${r.formation ? escapeHtml(r.formation) : dash}${r.motion ? `<span class="sc-motion">Motion: ${escapeHtml(r.motion)}</span>` : ""}</td>
+              <td>${r.formation ? escapeHtml(r.formation) : dash}${r.shift ? `<span class="sc-motion" style="color:#0369A1;">Shift: ${escapeHtml(r.shift)}</span>` : ""}${r.motion ? `<span class="sc-motion">Motion: ${escapeHtml(r.motion)}</span>` : ""}</td>
               <td class="play">${escapeHtml(r.play)}</td>
               <td><span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span></td>
               <td class="sc-src">${escapeHtml(r.src)}</td>
@@ -4035,7 +4052,7 @@ function populatePracticeSearchOptions() {
   PB_PLAY_OPTIONS = [...new Set(all.map(p => p.off_play).filter(v => v && v !== "UNKNOWN"))].sort();
 }
 
-["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbType"].forEach(id => {
+["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbType", "pbMotionShift"].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.onchange = () => renderPracticePool();
 });
@@ -4074,7 +4091,7 @@ function depthClass(label) {
 const pbResetBtn = document.getElementById("pbResetSearch");
 if (pbResetBtn) {
   pbResetBtn.onclick = () => {
-    ["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbForm", "pbPlay", "pbType"].forEach(id => {
+    ["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbForm", "pbPlay", "pbType", "pbMotionShift"].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = "";
     });
@@ -4091,6 +4108,7 @@ function filterPracticePool() {
   const fVal = (document.getElementById("pbForm")?.value || "").trim().toLowerCase();
   const plVal = (document.getElementById("pbPlay")?.value || "").trim().toLowerCase();
   const tVal = document.getElementById("pbType")?.value || "";
+  const msVal = document.getElementById("pbMotionShift")?.value || "";
 
   return all.filter(p => {
     if (gVal && p.game !== gVal) return false;
@@ -4105,6 +4123,14 @@ function filterPracticePool() {
     if (fVal && !String(p.raw_form || "").toLowerCase().includes(fVal)) return false;
     if (plVal && !String(p.off_play || "").toLowerCase().includes(plVal)) return false;
     if (tVal && p.type !== tVal) return false;
+    if (msVal) {
+      const hasMotion = Boolean(String(p.motion || "").trim());
+      const hasShift = Boolean(String(p.shift || "").trim());
+      if (msVal === "motion" && !(hasMotion && !hasShift)) return false;
+      if (msVal === "shift" && !(!hasMotion && hasShift)) return false;
+      if (msVal === "both" && !(hasMotion && hasShift)) return false;
+      if (msVal === "none" && !(!hasMotion && !hasShift)) return false;
+    }
     return true;
   });
 }
@@ -4134,6 +4160,7 @@ function buildFormattedPracticeRow(row, index) {
     personnel: row.personnel,
     formation: row.raw_form,
     motion: row.motion,
+    shift: row.shift || "",
     play: row.off_play,
     type: row.type,
     src: srcText,
@@ -4231,7 +4258,7 @@ function renderPracticePool() {
         <td>${escapeHtml(ddStr)}</td>
         <td>${p.hash ? escapeHtml(p.hash) : dash}</td>
         <td>${p.personnel ? escapeHtml(p.personnel) : dash}</td>
-        <td>${p.raw_form ? escapeHtml(p.raw_form) : dash}${p.motion ? `<span class="sc-motion">Motion: ${escapeHtml(p.motion)}</span>` : ""}</td>
+        <td>${p.raw_form ? escapeHtml(p.raw_form) : dash}${p.shift ? `<span class="sc-motion" style="color:#0369A1;">Shift: ${escapeHtml(p.shift)}</span>` : ""}${p.motion ? `<span class="sc-motion">Motion: ${escapeHtml(p.motion)}</span>` : ""}</td>
         <td class="play">${escapeHtml(p.off_play)}</td>
         <td>${p.type ? `<span class="sc-type ${p.type === "Run" ? "run" : "pass"}">${p.type}</span>` : dash}</td>
         ${hasFbd ? `<td>${fbdCards.length ? `<span class="fbd-badge-ok">✓ ${fbdCards.length}枚</span>` : '<span class="fbd-badge-miss">なし</span>'}</td>` : ""}
@@ -4354,7 +4381,7 @@ function renderPracticeScript() {
               <td>${escapeHtml(r.situation)}</td>
               <td>${r.hash ? escapeHtml(r.hash) : dash}</td>
               <td>${r.personnel ? escapeHtml(r.personnel) : dash}</td>
-              <td>${r.formation ? escapeHtml(r.formation) : dash}${r.motion ? `<span class="sc-motion">Motion: ${escapeHtml(r.motion)}</span>` : ""}</td>
+              <td>${r.formation ? escapeHtml(r.formation) : dash}${r.shift ? `<span class="sc-motion" style="color:#0369A1;">Shift: ${escapeHtml(r.shift)}</span>` : ""}${r.motion ? `<span class="sc-motion">Motion: ${escapeHtml(r.motion)}</span>` : ""}</td>
               <td class="play">${escapeHtml(r.play)}</td>
               <td>${r.type ? `<span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span>` : dash}</td>
               <td class="sc-src">${renderSrcCell(r.src)}</td>
@@ -4551,7 +4578,7 @@ function renderPracticeHistory() {
                       <td>${escapeHtml(r.situation)}</td>
                       <td>${r.hash ? escapeHtml(r.hash) : dash}</td>
                       <td>${r.personnel ? escapeHtml(r.personnel) : dash}</td>
-                      <td>${r.formation ? escapeHtml(r.formation) : dash}${r.motion ? `<span class="sc-motion">Motion: ${escapeHtml(r.motion)}</span>` : ""}</td>
+                      <td>${r.formation ? escapeHtml(r.formation) : dash}${r.shift ? `<span class="sc-motion" style="color:#0369A1;">Shift: ${escapeHtml(r.shift)}</span>` : ""}${r.motion ? `<span class="sc-motion">Motion: ${escapeHtml(r.motion)}</span>` : ""}</td>
                       <td class="play">${escapeHtml(r.play)}</td>
                       <td>${r.type ? `<span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span>` : dash}</td>
                       <td style="font-family:monospace;font-size:12px;color:#0F172A;font-weight:600;background:#F8FAFC;user-select:all;">${escapeHtml(r.formatted)}</td>
