@@ -3268,6 +3268,27 @@ function formatBallOnForExcel(yardLn) {
   return String(n < 0 ? 100 + n : n);
 }
 
+function formatPracticeBallOn(yardLn, dist) {
+  // Red Zone exception: if actual ball position is 25yd or less from goal (1..25), keep actual Ball On
+  if (yardLn !== undefined && yardLn !== null && yardLn !== "") {
+    const y = Number(yardLn);
+    if (!isNaN(y)) {
+      const toGoal = y < 0 ? 100 + y : y;
+      if (toGoal >= 1 && toGoal <= 25) {
+        return String(toGoal);
+      }
+    }
+  }
+  // Otherwise compute from Distance relative to 50yd line (50 - Distance)
+  if (dist !== undefined && dist !== null && dist !== "") {
+    const d = Number(dist);
+    if (!isNaN(d)) {
+      return String(Math.max(1, 50 - d));
+    }
+  }
+  return "";
+}
+
 function buildExcelPasteTsv(rows) {
   const clean = v => String(v ?? "").replace(/[\t\r\n]+/g, " ").trim();
   return rows.map(r => {
@@ -4209,7 +4230,7 @@ function buildFormattedPracticeRow(row, index) {
     dd: ddPart,
     dn: row.dn != null ? String(row.dn) : "",
     dist: row.dist != null ? String(row.dist) : "",
-    ballOn: formatBallOnForExcel(row.yard_ln),
+    ballOn: formatPracticeBallOn(row.yard_ln, row.dist),
     hash: row.hash,
     personnel: row.personnel,
     formation: row.raw_form,
@@ -4576,7 +4597,17 @@ window.pbDeleteHistory = function(id) {
 window.pbCopyHistoryExcel = function(id, btn) {
   const entry = loadPracticeHistory().find(e => e.id === id);
   if (!entry) return;
-  copyExcelPasteTsv(entry.rows || [], btn);
+  const rows = (entry.rows || []).map(r => {
+    // Ensure practice Ball On rule even for older saved entries without ballOn
+    if (r.ballOn !== undefined && r.ballOn !== null && r.ballOn !== "") return r;
+    let dist = r.dist;
+    if ((dist === undefined || dist === null || dist === "") && r.situation) {
+      const m = String(r.situation).match(/&\s*(\d+)/);
+      if (m) dist = m[1];
+    }
+    return { ...r, ballOn: formatPracticeBallOn(null, dist) };
+  });
+  copyExcelPasteTsv(rows, btn);
 };
 
 window.pbCopyHistory = async function(id, btn) {
