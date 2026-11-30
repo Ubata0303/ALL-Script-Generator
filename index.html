@@ -3261,6 +3261,48 @@ function onEnterScriptMode(mode) {
 
 function buildScript() { buildScriptFor("practice"); }
 
+function formatBallOnForExcel(yardLn) {
+  if (yardLn === undefined || yardLn === null || yardLn === "") return "";
+  const n = Number(yardLn);
+  if (isNaN(n)) return "";
+  return String(n < 0 ? 100 + n : n);
+}
+
+function buildExcelPasteTsv(rows) {
+  const clean = v => String(v ?? "").replace(/[\t\r\n]+/g, " ").trim();
+  return rows.map(r => {
+    const ball = r.ballOn != null ? String(r.ballOn) : "";
+    let dwn = r.dwn != null ? String(r.dwn) : (r.dn != null ? String(r.dn) : "");
+    let dist = r.dist != null ? String(r.dist) : "";
+    if ((!dwn || !dist) && r.situation) {
+      const m = String(r.situation).match(/^(\d+)\w*\s*&\s*(\d+)/);
+      if (m) {
+        if (!dwn) dwn = m[1];
+        if (!dist) dist = m[2];
+      }
+    }
+    const hash = r.hash || "";
+    const per = r.personnel || "";
+    const form = r.formatted || r.form || "";
+    return [clean(ball), clean(dwn), clean(dist), clean(hash), "", clean(per), clean(form)].join("\t");
+  }).join("\n");
+}
+
+async function copyExcelPasteTsv(rows, btn) {
+  if (!rows || !rows.length) return;
+  const tsv = buildExcelPasteTsv(rows);
+  const orig = btn ? btn.textContent : "";
+  try {
+    await navigator.clipboard.writeText(tsv);
+    if (btn) {
+      btn.textContent = "✅ コピー済 (C列に貼付)";
+      setTimeout(() => { btn.textContent = orig; }, 2000);
+    }
+  } catch (err) {
+    prompt("Excel貼付用データ（C列にペースト）", tsv);
+  }
+}
+
 function buildScriptFor(mode) {
   const st = SCRIPT_MODES[mode];
   const p = st.prefix;
@@ -3346,11 +3388,15 @@ function buildScriptFor(mode) {
       no: i + 1,
       situation: `${SC_ORD[row.dn]} & ${dist}`,
       dd: ddPart,
+      dn: row.dn != null ? String(row.dn) : "",
+      dist: row.dist != null ? String(row.dist) : "",
+      ballOn: formatBallOnForExcel(row.yard_ln),
       yard: `自陣${yd}`,
       hash: row.hash,
       personnel: row.personnel,
       formation: row.raw_form,
       motion: row.motion,
+      shift: row.shift || "",
       play: row.off_play,
       type: row.type,
       src: row.src,
@@ -3389,12 +3435,14 @@ function buildScriptFor(mode) {
 
   const dlBtnId = p + "DlFbd";
   const copyBtnId = p + "CopyFormatted";
+  const copyExcelBtnId = p + "CopyExcelTsv";
   const fbdFileLabel = mode === "walkthrough" ? "walkthrough.fbd" : "script.fbd";
 
   out.innerHTML = `
     <div class="sc-actions">
       <button class="sc-btn-fbd" id="${dlBtnId}" ${fbdTotalCards ? "" : "disabled"} title="${hasFbd ? "" : "「1. インポート」で .fbd ファイルをドロップすると有効になります"}">🏈 ${fbdFileLabel} をダウンロード${hasFbd ? ` (${fbdMatchedRows}/${script.length}プレー・${fbdTotalCards}枚)` : "（FBD未読込）"}</button>
-      <button class="sc-btn-ghost" id="${copyBtnId}">📋 出力表記をまとめてコピー</button>
+      <button class="sc-btn-primary" id="${copyExcelBtnId}" style="background:#047857;">📋 Excel貼付コピー (C〜I列)</button>
+      <button class="sc-btn-ghost" id="${copyBtnId}">📋 出力表記コピー</button>
       <span style="font-size:12px;color:var(--text-muted);align-self:center;">対象: ${escapeHtml(games)} ・ 相手オフェンス ${pool.length} スナップ ・ シード ${seed}</span>
     </div>
     <div class="sc-table-wrap" style="overflow-x:auto;">
@@ -3440,6 +3488,7 @@ function buildScriptFor(mode) {
   `;
 
   document.getElementById(dlBtnId).onclick = () => downloadScriptFbd(mode);
+  document.getElementById(copyExcelBtnId).onclick = e => copyExcelPasteTsv(script, e.currentTarget);
   document.getElementById(copyBtnId).onclick = async e => {
     const text = script.map(r => r.formatted).join("\n");
     try {
@@ -4158,6 +4207,9 @@ function buildFormattedPracticeRow(row, index) {
     depth: depthLabel,
     situation: row.dn ? `${SC_ORD[row.dn] || row.dn} & ${dist}` : "-",
     dd: ddPart,
+    dn: row.dn != null ? String(row.dn) : "",
+    dist: row.dist != null ? String(row.dist) : "",
+    ballOn: formatBallOnForExcel(row.yard_ln),
     hash: row.hash,
     personnel: row.personnel,
     formation: row.raw_form,
@@ -4407,6 +4459,7 @@ function renderPracticeScript() {
       </div>
       <div class="sc-actions" style="margin-bottom:10px;">
         <button class="sc-btn-fbd" id="scDlFbd" style="padding:7px 12px;font-size:12.5px;" ${fbdTotalCards ? "" : "disabled"} title="${hasFbd ? "" : "「1. インポート」で .fbd ファイルをドロップすると有効になります"}">🏈 script.fbd${hasFbd ? ` (${fbdMatchedRows}/${rows.length}・${fbdTotalCards}枚)` : "（FBD未読込）"}</button>
+        <button class="sc-btn-primary" id="scCopyExcelTsv" style="background:#047857;padding:7px 12px;font-size:12.5px;">📋 Excel貼付コピー (C〜I列)</button>
         <button class="sc-btn-ghost" id="scCopyFormatted" style="padding:7px 12px;font-size:12.5px;">📋 出力表記コピー</button>
         <button class="sc-btn-ghost" id="scClearBtn" style="color:#DC2626;margin-left:auto;padding:7px 12px;font-size:12.5px;">🗑 すべてクリア</button>
       </div>
@@ -4428,12 +4481,13 @@ function renderPracticeScript() {
   };
   document.getElementById("scDlFbd").onclick = () => downloadScriptFbd("practice");
   document.getElementById("scClearBtn").onclick = () => pbClearAll();
+  document.getElementById("scCopyExcelTsv").onclick = e => copyExcelPasteTsv(rows, e.currentTarget);
   document.getElementById("scCopyFormatted").onclick = async e => {
     const text = rows.map(r => r.formatted).join("\n");
     try {
       await navigator.clipboard.writeText(text);
       e.target.textContent = "✅ コピーしました";
-      setTimeout(() => { e.target.textContent = "📋 出力表記をまとめてコピー"; }, 2000);
+      setTimeout(() => { e.target.textContent = "📋 出力表記コピー"; }, 2000);
     } catch (err) {
       prompt("出力表記一覧", text);
     }
@@ -4479,10 +4533,14 @@ function savePracticeHistoryEntry(dateStr, memo, rows) {
       no: r.no,
       depth: r.depth,
       situation: r.situation,
+      dn: r.dn || "",
+      dist: r.dist || "",
+      ballOn: r.ballOn || "",
       hash: r.hash,
       personnel: r.personnel,
       formation: r.formation,
       motion: r.motion,
+      shift: r.shift || "",
       play: r.play,
       type: r.type,
       src: r.src,
@@ -4513,6 +4571,12 @@ window.pbDeleteHistory = function(id) {
   }
   renderPracticeHistory();
   renderPracticePool();
+};
+
+window.pbCopyHistoryExcel = function(id, btn) {
+  const entry = loadPracticeHistory().find(e => e.id === id);
+  if (!entry) return;
+  copyExcelPasteTsv(entry.rows || [], btn);
 };
 
 window.pbCopyHistory = async function(id, btn) {
@@ -4563,7 +4627,8 @@ function renderPracticeHistory() {
                 <span style="font-size:12.5px;color:#475569;font-weight:600;">${total}プレー ・ ラン ${rPct}% (${e.runCount || 0}) / パス ${100 - rPct}% (${e.passCount || 0})</span>
               </div>
               <div style="display:flex;gap:6px;align-items:center;" onclick="event.stopPropagation();">
-                <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;" onclick="pbCopyHistory('${escapeJs(e.id)}', this)">📋 コピー</button>
+                <button type="button" class="sc-btn-primary" style="background:#047857;padding:4px 10px;font-size:12px;" onclick="pbCopyHistoryExcel('${escapeJs(e.id)}', this)">📋 Excel貼付</button>
+                <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;" onclick="pbCopyHistory('${escapeJs(e.id)}', this)">📋 出力表記</button>
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#DC2626;" onclick="pbDeleteHistory('${escapeJs(e.id)}')">🗑 削除</button>
               </div>
             </summary>
@@ -5936,7 +6001,8 @@ function wtBlockRenderResult() {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;" class="no-print">
       <div style="font-size:16px;font-weight:800;color:#0F172A;">生成結果（全 ${rows.length} プレー）</div>
       <div class="wtb-row">
-        <button type="button" class="wtb-btn emerald" onclick="wtBlockDownloadXLSX()">📊 Excel(.xlsx)でダウンロード</button>
+        <button type="button" class="wtb-btn emerald" onclick="wtBlockCopyExcelTsv(this)">📋 Excel貼付コピー (C〜I列)</button>
+        <button type="button" class="wtb-btn" onclick="wtBlockDownloadXLSX()">📊 Excel(.xlsx)</button>
         ${hasFbd ? `<button type="button" class="wtb-btn indigo" onclick="downloadScriptFbd('walkthroughBlock')" ${fbdTotalCards ? "" : "disabled"}>🏈 walkthrough.fbd ダウンロード（${fbdMatchedRows}/${rows.length}プレー・${fbdTotalCards}枚）</button>` : ""}
         <button type="button" class="wtb-btn" onclick="wtBlockCopyForms(this)">📋 FORM列コピー</button>
       </div>
@@ -6311,6 +6377,12 @@ window.wtBlockGenerate = function() {
 
   WTB_STATE.generatedScript = out;
   wtBlockRenderResult();
+};
+
+window.wtBlockCopyExcelTsv = function(btn) {
+  const rows = WTB_STATE.generatedScript || [];
+  if (!rows.length) return;
+  copyExcelPasteTsv(rows, btn);
 };
 
 window.wtBlockCopyForms = async function(btn) {
