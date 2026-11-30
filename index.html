@@ -4008,16 +4008,14 @@ function renderFbdChips() {
   if (typeof wtBlockRenderResult === "function") wtBlockRenderResult();
 }
 
-function buildFbdOutputBytes(mode = "practice") {
-  const st = SCRIPT_MODES[mode];
-  const target = st?.last || LAST_SCRIPT;
-  if (!target || !FBD_STORE.files.length) return null;
+function buildFbdOutputBytesFromRows(rows) {
+  if (!Array.isArray(rows) || !rows.length || !FBD_STORE.files.length) return null;
   const firstFile = FBD_STORE.files[0];
   const allLines = [];
   firstFile.headerLines.forEach(l => allLines.push(l));
 
   let cardCount = 0;
-  target.rows.forEach(r => {
+  rows.forEach(r => {
     const cards = matchFbdCards(r);
     cards.forEach(cardLines => {
       cardLines.forEach(l => allLines.push(l));
@@ -4044,8 +4042,15 @@ function buildFbdOutputBytes(mode = "practice") {
   return out;
 }
 
-async function downloadScriptFbd(mode = "practice") {
-  let bytes = buildFbdOutputBytes(mode);
+function buildFbdOutputBytes(mode = "practice") {
+  const st = SCRIPT_MODES[mode];
+  const target = st?.last || LAST_SCRIPT;
+  if (!target) return null;
+  return buildFbdOutputBytesFromRows(target.rows);
+}
+
+async function downloadFbdFromRows(rows, fileName) {
+  let bytes = buildFbdOutputBytesFromRows(rows);
   if (!bytes) {
     alert("スクリプトに一致するFBDカードが見つかりませんでした。「1. インポート」で試合名・プレー番号が一致する .fbd ファイルを読み込んでください。");
     return;
@@ -4061,14 +4066,20 @@ async function downloadScriptFbd(mode = "practice") {
   const blob = new Blob([bytes], { type: "application/octet-stream" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  const school = getSchoolName();
-  const baseName = (mode === "walkthrough" || mode === "walkthroughBlock") ? "walkthrough.fbd" : "script.fbd";
-  a.download = (school ? school + "_" : "") + baseName;
+  a.download = fileName || "script.fbd";
   a.href = url;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function downloadScriptFbd(mode = "practice") {
+  const st = SCRIPT_MODES[mode];
+  const target = st?.last || LAST_SCRIPT;
+  const school = getSchoolName();
+  const baseName = (mode === "walkthrough" || mode === "walkthroughBlock") ? "walkthrough.fbd" : "script.fbd";
+  await downloadFbdFromRows(target?.rows || [], (school ? school + "_" : "") + baseName);
 }
 
 /* ==================== VIEW 4: PRACTICE SCRIPT MANUAL BUILDER ==================== */
@@ -4496,7 +4507,7 @@ function renderPracticeScript() {
         ${isEd ? `
           <div style="display:flex;align-items:center;gap:10px;background:#EFF6FF;border:1px solid #93C5FD;color:#1E40AF;border-radius:9px;padding:7px 14px;margin-bottom:12px;font-size:12.5px;font-weight:700;">
             <span>✏️ 履歴を編集中：${escapeHtml(PB_EDITING_HIST_META?.date || "")}${PB_EDITING_HIST_META?.memo ? "（" + escapeHtml(PB_EDITING_HIST_META.memo) + "）" : ""}</span>
-            <button type="button" class="sc-btn-ghost" style="padding:3px 10px;font-size:12px;color:#475569;" onclick="pbCancelEditHistory()">✖ 編集キャンセル</button>
+            <button type="button" class="sc-btn-ghost" style="padding:3px 10px;font-size:12px;color:#475569;" onclick="pbCancelEditHistory()">✖ 編集終了</button>
           </div>
         ` : ""}
         <div style="font-size:15px;font-weight:800;color:#334155;margin-bottom:6px;">📝 ${isEd ? "履歴を編集中" : "作成中の練習用スクリプト"}（0プレー）</div>
@@ -4802,6 +4813,27 @@ window.pbCopyHistoryExcel = function(id, btn) {
   copyExcelPasteTsv(rows, btn);
 };
 
+function buildHistoryFileName(entry, ext) {
+  const school = getSchoolName();
+  const base = [school, entry.date, entry.memo]
+    .filter(Boolean)
+    .join("_")
+    .replace(/[\\/:*?"<>|\s]+/g, "_") || "script";
+  return base + "." + ext;
+}
+
+window.pbDownloadHistoryPdf = function(id, btn) {
+  const entry = loadPracticeHistory().find(e => e.id === id);
+  if (!entry) return;
+  downloadPdfFromRows(entry.rows || [], buildHistoryFileName(entry, "pdf"), btn);
+};
+
+window.pbDownloadHistoryFbd = function(id) {
+  const entry = loadPracticeHistory().find(e => e.id === id);
+  if (!entry) return;
+  downloadFbdFromRows(entry.rows || [], buildHistoryFileName(entry, "fbd"));
+};
+
 window.pbCopyHistory = async function(id, btn) {
   const entry = loadPracticeHistory().find(e => e.id === id);
   if (!entry) return;
@@ -4852,6 +4884,8 @@ function renderPracticeHistory() {
               <div style="display:flex;gap:6px;align-items:center;" onclick="event.stopPropagation();">
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#1D4ED8;border-color:#93C5FD;background:#EFF6FF;" onclick="pbEditHistory('${escapeJs(e.id)}')">✏️ 編集</button>
                 <button type="button" class="sc-btn-primary" style="background:#047857;padding:4px 10px;font-size:12px;" onclick="pbCopyHistoryExcel('${escapeJs(e.id)}', this)">📋 Excel貼付</button>
+                <button type="button" class="sc-btn-primary" style="background:#2563EB;padding:4px 10px;font-size:12px;" onclick="pbDownloadHistoryPdf('${escapeJs(e.id)}', this)">📑 PDF</button>
+                <button type="button" class="sc-btn-fbd" style="padding:4px 10px;font-size:12px;" onclick="pbDownloadHistoryFbd('${escapeJs(e.id)}')">🏈 FBD</button>
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;" onclick="pbCopyHistory('${escapeJs(e.id)}', this)">📋 出力表記</button>
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#DC2626;" onclick="pbDeleteHistory('${escapeJs(e.id)}')">🗑 削除</button>
               </div>
@@ -5101,11 +5135,8 @@ function countPdfMatchesForRows(rows) {
   return { matchedRows, totalPages };
 }
 
-window.downloadScriptPdf = async function(mode = "practice", btn = null) {
-  const st = SCRIPT_MODES[mode];
-  const target = st?.last || (mode === "practice" ? LAST_SCRIPT : null);
-  const rows = target?.rows || [];
-  if (!rows.length) {
+async function downloadPdfFromRows(rows, fileName, btn = null) {
+  if (!Array.isArray(rows) || !rows.length) {
     alert("出力対象のスクリプトがありません。");
     return;
   }
@@ -5121,7 +5152,7 @@ window.downloadScriptPdf = async function(mode = "practice", btn = null) {
   const origText = btn ? btn.textContent : "";
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ PDF作成中...";
+    btn.textContent = "⏳ 作成中...";
   }
 
   try {
@@ -5130,7 +5161,8 @@ window.downloadScriptPdf = async function(mode = "practice", btn = null) {
     let addedPages = 0;
 
     for (const r of rows) {
-      const pages = matchPdfPages(r.src);
+      const srcKey = r.src || String(r.formatted || "").split("/")[0].trim();
+      const pages = matchPdfPages(srcKey);
       if (!pages.length) continue;
       for (const pg of pages) {
         let srcDoc = srcDocCache.get(pg.fileName);
@@ -5157,9 +5189,7 @@ window.downloadScriptPdf = async function(mode = "practice", btn = null) {
     const blob = new Blob([pdfBytes], { type: "application/pdf" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const school = getSchoolName();
-    const baseName = (mode === "walkthrough" || mode === "walkthroughBlock") ? "walkthrough.pdf" : "script.pdf";
-    a.download = (school ? school + "_" : "") + baseName;
+    a.download = fileName || "script.pdf";
     a.href = url;
     document.body.appendChild(a);
     a.click();
@@ -5174,6 +5204,14 @@ window.downloadScriptPdf = async function(mode = "practice", btn = null) {
       btn.textContent = origText;
     }
   }
+}
+
+window.downloadScriptPdf = async function(mode = "practice", btn = null) {
+  const st = SCRIPT_MODES[mode];
+  const target = st?.last || (mode === "practice" ? LAST_SCRIPT : null);
+  const school = getSchoolName();
+  const baseName = (mode === "walkthrough" || mode === "walkthroughBlock") ? "walkthrough.pdf" : "script.pdf";
+  await downloadPdfFromRows(target?.rows || [], (school ? school + "_" : "") + baseName, btn);
 };
 
 let pdfModalRenderSeq = 0;
