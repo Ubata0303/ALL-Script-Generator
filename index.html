@@ -4450,9 +4450,16 @@ function renderPracticeScript() {
   const isSplit = PB_LAYOUT_MODE === "split";
 
   if (!rows.length) {
+    const isEd = !!PB_EDITING_HIST_ID;
     out.innerHTML = `
       <div class="pb-panel-card" style="min-height:${isSplit ? "440px" : "140px"};display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--text-muted);">
-        <div style="font-size:15px;font-weight:800;color:#334155;margin-bottom:6px;">📝 作成中の練習用スクリプト（0プレー）</div>
+        ${isEd ? `
+          <div style="display:flex;align-items:center;gap:10px;background:#EFF6FF;border:1px solid #93C5FD;color:#1E40AF;border-radius:9px;padding:7px 14px;margin-bottom:12px;font-size:12.5px;font-weight:700;">
+            <span>✏️ 履歴を編集中：${escapeHtml(PB_EDITING_HIST_META?.date || "")}${PB_EDITING_HIST_META?.memo ? "（" + escapeHtml(PB_EDITING_HIST_META.memo) + "）" : ""}</span>
+            <button type="button" class="sc-btn-ghost" style="padding:3px 10px;font-size:12px;color:#475569;" onclick="pbCancelEditHistory()">✖ 編集キャンセル</button>
+          </div>
+        ` : ""}
+        <div style="font-size:15px;font-weight:800;color:#334155;margin-bottom:6px;">📝 ${isEd ? "履歴を編集中" : "作成中の練習用スクリプト"}（0プレー）</div>
         <div style="font-size:13px;margin-bottom:10px;">${isSplit ? "左の検索一覧" : "上の検索一覧"}から使いたいプレーの <b>「＋ 追加」</b> を押すと、ここに1プレーずつ追加されます。</div>
         <span class="pb-next-badge">次に入る枠: #1 <span class="pb-depth d1">1st</span></span>
       </div>
@@ -4955,6 +4962,15 @@ function refreshPracticePdfLinks() {
   }
   if (typeof renderPracticeHistory === "function") renderPracticeHistory();
   if (typeof wtBlockRenderResult === "function") wtBlockRenderResult();
+  if (typeof SCRIPT_MODES !== "undefined" && SCRIPT_MODES.walkthrough?.last?.rows?.length) {
+    const wtPdfBtn = document.getElementById("wtDlPdf");
+    if (wtPdfBtn) {
+      const hasPdf = PDF_STORE.files.length > 0;
+      const st = hasPdf ? countPdfMatchesForRows(SCRIPT_MODES.walkthrough.last.rows) : { matchedRows: 0, totalPages: 0 };
+      wtPdfBtn.disabled = !st.totalPages;
+      wtPdfBtn.textContent = `📑 walkthrough.pdf${hasPdf ? ` (${st.matchedRows}/${SCRIPT_MODES.walkthrough.last.rows.length}・${st.totalPages}P)` : "（PDF未読込）"}`;
+    }
+  }
 }
 
 async function indexPdfFile(entry) {
@@ -5007,10 +5023,16 @@ async function indexAllPdfFiles() {
 function matchPdfPages(srcText) {
   if (!srcText || !PDF_STORE.files.length) return [];
   const candidates = [];
-  candidates.push("SRC:" + normalizeFbdKey(srcText));
+  const raw = String(srcText).trim();
+  candidates.push("SRC:" + normalizeFbdKey(raw));
+  // Extract core "YYMMDD vs Opponent #No" even when prefixed with school name
+  const m = raw.match(/(\d{6}\s+vs\s+[^/#]+?)\s*#\s*(\d+)/i);
+  if (m) {
+    candidates.push("SRC:" + normalizeFbdKey(`${m[1]} #${m[2]}`));
+  }
   const school = (document.getElementById("scSchool")?.value || "").trim();
   if (school) {
-    candidates.push("SRC:" + normalizeFbdKey(school + " " + srcText));
+    candidates.push("SRC:" + normalizeFbdKey(school + " " + raw));
   }
   for (const k of candidates) {
     if (PDF_STORE.pagesByKey[k] && PDF_STORE.pagesByKey[k].length) {
