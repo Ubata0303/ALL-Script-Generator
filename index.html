@@ -728,11 +728,31 @@
       font-family: monospace;
       font-variant-numeric: tabular-nums;
     }
+    .clip-badge.pdf-link {
+      appearance: none;
+      color: #2563EB;
+      border-color: #93C5FD;
+      background: #F8FAFF;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .clip-badge.pdf-link:hover {
+      background: #DBEAFE;
+      border-color: #3B82F6;
+      color: #1D4ED8;
+    }
     .clip-badge.more {
+      appearance: none;
       background: transparent;
       border: none;
-      color: #94A3B8;
+      color: #64748B;
       font-family: inherit;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+    .clip-badge.more:hover {
+      color: #0F172A;
     }
     /* ==================== VIEW 3 & 4: SCRIPT STYLES ==================== */
     #viewWalkthrough .page-container,
@@ -3163,17 +3183,37 @@ function renderPlayFreq(box, list, type) {
   }).join("") || '<div style="color:var(--text-light);font-size:11px;padding:8px 0;">なし</div>';
 }
 
-function updateClips(plays) {
+let LAST_REPORT_CLIPS = [];
+let CLIPS_SHOW_ALL = false;
+
+window.toggleAllReportClips = function() {
+  CLIPS_SHOW_ALL = !CLIPS_SHOW_ALL;
+  updateClips(LAST_REPORT_CLIPS, true);
+};
+
+function updateClips(plays, keepExpand) {
+  LAST_REPORT_CLIPS = Array.isArray(plays) ? plays : [];
+  if (!keepExpand) CLIPS_SHOW_ALL = false;
   const h = document.getElementById("clipsTitle");
   const list = document.getElementById("clipsList");
-  h.textContent = `この表示の元になった映像 (${plays.length} クリップ)`;
+  if (!h || !list) return;
+  h.textContent = `この表示の元になった映像 (${LAST_REPORT_CLIPS.length} クリップ)`;
 
-  const limit = 25;
-  const badges = plays.slice(0, limit).map(p => {
-    return `<span class="clip-badge">${escapeHtml(p.src || p.play)}</span>`;
+  const limit = CLIPS_SHOW_ALL ? LAST_REPORT_CLIPS.length : 25;
+  const badges = LAST_REPORT_CLIPS.slice(0, limit).map(p => {
+    const srcText = p.src || String(p.play || "");
+    const pdfPages = typeof matchPdfPages === "function" ? matchPdfPages(srcText) : [];
+    if (pdfPages.length > 0) {
+      return `<button type="button" class="clip-badge pdf-link" onclick="openPdfModal('${escapeJs(srcText)}')" title="クリックしてプレー図を表示（${pdfPages.length}ページ）">${escapeHtml(srcText)}</button>`;
+    }
+    return `<span class="clip-badge">${escapeHtml(srcText)}</span>`;
   });
-  if (plays.length > limit) {
-    badges.push(`<span class="clip-badge more">ほか ${plays.length - limit}</span>`);
+  if (LAST_REPORT_CLIPS.length > 25) {
+    if (!CLIPS_SHOW_ALL) {
+      badges.push(`<button type="button" class="clip-badge more" onclick="toggleAllReportClips()">ほか ${LAST_REPORT_CLIPS.length - 25} 件を表示</button>`);
+    } else {
+      badges.push(`<button type="button" class="clip-badge more" onclick="toggleAllReportClips()">折りたたむ</button>`);
+    }
   }
   list.innerHTML = badges.join("") || '<span style="color:var(--text-light);font-size:11px;">クリップなし</span>';
 }
@@ -4538,7 +4578,7 @@ function renderPracticeScript() {
       ${isEditing ? `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#EFF6FF;border:1px solid #93C5FD;color:#1E40AF;border-radius:9px;padding:7px 12px;margin-bottom:10px;font-size:12.5px;font-weight:700;">
           <span>✏️ 編集中：${escapeHtml(saveDateVal)}${saveMemoVal ? "（" + escapeHtml(saveMemoVal) + "）" : ""}</span>
-          <button type="button" class="sc-btn-ghost" style="padding:3px 10px;font-size:12px;color:#475569;" onclick="pbCancelEditHistory()">✖ 編集キャンセル</button>
+          <button type="button" class="sc-btn-ghost" style="padding:3px 10px;font-size:12px;color:#475569;" onclick="pbCancelEditHistory()">✖ 編集終了</button>
         </div>
       ` : ""}
       <div class="pb-save-bar" style="padding:8px 12px;margin-bottom:10px;">
@@ -4570,22 +4610,15 @@ function renderPracticeScript() {
     const dateVal = saveDateEl?.value || todayStr;
     const memoVal = (saveMemoEl?.value || "").trim();
     const wasEditing = !!PB_EDITING_HIST_ID;
-    savePracticeHistoryEntry(dateVal, memoVal, rows, PB_EDITING_HIST_ID);
-    if (wasEditing) {
-      PB_EDITING_HIST_ID = null;
-      PB_EDITING_HIST_META = null;
-      renderPracticeScript();
-      const newBtn = document.getElementById("pbSaveBtn");
-      if (newBtn) {
-        newBtn.textContent = "✅ 上書き保存しました";
-        setTimeout(() => { newBtn.textContent = "💾 保存"; }, 1800);
-      }
-      return;
-    }
-    const btn = document.getElementById("pbSaveBtn");
-    if (btn) {
-      btn.textContent = "✅ 保存しました";
-      setTimeout(() => { btn.textContent = "💾 保存"; }, 1800);
+    const saved = savePracticeHistoryEntry(dateVal, memoVal, rows, PB_EDITING_HIST_ID);
+    // Keep editing mode active on the saved entry so consecutive overwrites never create duplicates
+    PB_EDITING_HIST_ID = saved.id;
+    PB_EDITING_HIST_META = { date: saved.date, memo: saved.memo || "" };
+    renderPracticeScript();
+    const newBtn = document.getElementById("pbSaveBtn");
+    if (newBtn) {
+      newBtn.textContent = wasEditing ? "✅ 上書き保存しました" : "✅ 保存しました";
+      setTimeout(() => { newBtn.textContent = "💾 上書き保存"; }, 1800);
     }
   };
   document.getElementById("scDlFbd").onclick = () => downloadScriptFbd("practice");
@@ -4670,6 +4703,7 @@ function savePracticeHistoryEntry(dateStr, memo, rows, overwriteId = null) {
   }
   renderPracticeHistory();
   renderPracticePool();
+  return entry;
 }
 
 window.pbEditHistory = function(id) {
@@ -4962,6 +4996,9 @@ function refreshPracticePdfLinks() {
   }
   if (typeof renderPracticeHistory === "function") renderPracticeHistory();
   if (typeof wtBlockRenderResult === "function") wtBlockRenderResult();
+  if (typeof updateClips === "function" && Array.isArray(LAST_REPORT_CLIPS)) {
+    updateClips(LAST_REPORT_CLIPS, true);
+  }
   if (typeof SCRIPT_MODES !== "undefined" && SCRIPT_MODES.walkthrough?.last?.rows?.length) {
     const wtPdfBtn = document.getElementById("wtDlPdf");
     if (wtPdfBtn) {
