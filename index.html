@@ -2635,6 +2635,10 @@ if (btnClearExcel) {
     PARSED_TEMP_PLAYS = null;
     RAW_DATA = [];
     if (typeof PB_SELECTED !== "undefined") PB_SELECTED = [];
+  if (typeof PB_EDITING_HIST_ID !== "undefined") {
+    PB_EDITING_HIST_ID = null;
+    PB_EDITING_HIST_META = null;
+  }
     if (typeof SCRIPT_MODES !== "undefined") {
       SCRIPT_MODES.walkthrough.last = null;
       SCRIPT_MODES.walkthroughBlock.last = null;
@@ -4397,9 +4401,22 @@ window.pbRemovePlay = function(idx) {
   renderPracticeScript();
 };
 
+let PB_EDITING_HIST_ID = null;
+let PB_EDITING_HIST_META = null; // { date, memo }
+
 window.pbClearAll = function() {
-  if (!PB_SELECTED.length) return;
+  if (!PB_SELECTED.length && !PB_EDITING_HIST_ID) return;
   if (!confirm(`作成中のスクリプト（${PB_SELECTED.length}プレー）をすべてクリアしますか？`)) return;
+  PB_SELECTED = [];
+  PB_EDITING_HIST_ID = null;
+  PB_EDITING_HIST_META = null;
+  renderPracticePool();
+  renderPracticeScript();
+};
+
+window.pbCancelEditHistory = function() {
+  PB_EDITING_HIST_ID = null;
+  PB_EDITING_HIST_META = null;
   PB_SELECTED = [];
   renderPracticePool();
   renderPracticeScript();
@@ -4501,18 +4518,27 @@ function renderPracticeScript() {
 
   const hasPdf = PDF_STORE.files.length > 0;
   const pdfStat = hasPdf ? countPdfMatchesForRows(rows) : { matchedRows: 0, totalPages: 0 };
+  const isEditing = !!PB_EDITING_HIST_ID;
+  const saveDateVal = (isEditing && PB_EDITING_HIST_META?.date) ? PB_EDITING_HIST_META.date : todayStr;
+  const saveMemoVal = (isEditing && PB_EDITING_HIST_META?.memo != null) ? PB_EDITING_HIST_META.memo : "";
 
   out.innerHTML = `
     <div class="pb-panel-card">
       <div class="pb-panel-title">
-        <span>📝 作成中の練習用スクリプト（全 ${rows.length} プレー ・ ラン ${sPct}% (${sRun}) / パス ${100 - sPct}% (${sPass})）</span>
+        <span>📝 ${isEditing ? "履歴を編集中" : "作成中の練習用スクリプト"}（全 ${rows.length} プレー ・ ラン ${sPct}% (${sRun}) / パス ${100 - sPct}% (${sPass})）</span>
         <span class="pb-next-badge">次: #${nextNo} <span class="pb-depth ${depthClass(nextDepth)}">${nextDepth}</span></span>
       </div>
+      ${isEditing ? `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#EFF6FF;border:1px solid #93C5FD;color:#1E40AF;border-radius:9px;padding:7px 12px;margin-bottom:10px;font-size:12.5px;font-weight:700;">
+          <span>✏️ 編集中：${escapeHtml(saveDateVal)}${saveMemoVal ? "（" + escapeHtml(saveMemoVal) + "）" : ""}</span>
+          <button type="button" class="sc-btn-ghost" style="padding:3px 10px;font-size:12px;color:#475569;" onclick="pbCancelEditHistory()">✖ 編集キャンセル</button>
+        </div>
+      ` : ""}
       <div class="pb-save-bar" style="padding:8px 12px;margin-bottom:10px;">
-        <span style="font-size:12.5px;font-weight:800;color:#0F172A;">📅 保存:</span>
-        <input type="date" id="pbSaveDate" value="${todayStr}" style="padding:4px 8px;font-size:12.5px;">
-        <input type="text" id="pbSaveMemo" placeholder="メモ（任意・例: 火曜練習）" style="width:170px;padding:4px 8px;font-size:12.5px;">
-        <button type="button" class="sc-btn-primary" id="pbSaveBtn" style="padding:5px 12px;font-size:12.5px;">💾 保存</button>
+        <span style="font-size:12.5px;font-weight:800;color:#0F172A;">📅 ${isEditing ? "上書き保存:" : "保存:"}</span>
+        <input type="date" id="pbSaveDate" value="${escapeHtml(saveDateVal)}" style="padding:4px 8px;font-size:12.5px;">
+        <input type="text" id="pbSaveMemo" value="${escapeHtml(saveMemoVal)}" placeholder="メモ（任意・例: 火曜練習）" style="width:170px;padding:4px 8px;font-size:12.5px;">
+        <button type="button" class="sc-btn-primary" id="pbSaveBtn" style="padding:5px 12px;font-size:12.5px;${isEditing ? "background:#2563EB;" : ""}">${isEditing ? "💾 上書き保存" : "💾 保存"}</button>
       </div>
       <div class="sc-actions" style="margin-bottom:10px;">
         <button class="sc-btn-fbd" id="scDlFbd" style="padding:7px 12px;font-size:12.5px;" ${fbdTotalCards ? "" : "disabled"} title="${hasFbd ? "" : "「1. インポート」で .fbd ファイルをドロップすると有効になります"}">🏈 script.fbd${hasFbd ? ` (${fbdMatchedRows}/${rows.length}・${fbdTotalCards}枚)` : "（FBD未読込）"}</button>
@@ -4527,10 +4553,28 @@ function renderPracticeScript() {
     </div>
   `;
 
+  const saveDateEl = document.getElementById("pbSaveDate");
+  const saveMemoEl = document.getElementById("pbSaveMemo");
+  if (isEditing && PB_EDITING_HIST_META) {
+    if (saveDateEl) saveDateEl.oninput = () => { PB_EDITING_HIST_META.date = saveDateEl.value; };
+    if (saveMemoEl) saveMemoEl.oninput = () => { PB_EDITING_HIST_META.memo = saveMemoEl.value; };
+  }
   document.getElementById("pbSaveBtn").onclick = () => {
-    const dateVal = document.getElementById("pbSaveDate")?.value || todayStr;
-    const memoVal = (document.getElementById("pbSaveMemo")?.value || "").trim();
-    savePracticeHistoryEntry(dateVal, memoVal, rows);
+    const dateVal = saveDateEl?.value || todayStr;
+    const memoVal = (saveMemoEl?.value || "").trim();
+    const wasEditing = !!PB_EDITING_HIST_ID;
+    savePracticeHistoryEntry(dateVal, memoVal, rows, PB_EDITING_HIST_ID);
+    if (wasEditing) {
+      PB_EDITING_HIST_ID = null;
+      PB_EDITING_HIST_META = null;
+      renderPracticeScript();
+      const newBtn = document.getElementById("pbSaveBtn");
+      if (newBtn) {
+        newBtn.textContent = "✅ 上書き保存しました";
+        setTimeout(() => { newBtn.textContent = "💾 保存"; }, 1800);
+      }
+      return;
+    }
     const btn = document.getElementById("pbSaveBtn");
     if (btn) {
       btn.textContent = "✅ 保存しました";
@@ -4579,11 +4623,11 @@ function savePracticeHistoryList(list) {
   }
 }
 
-function savePracticeHistoryEntry(dateStr, memo, rows) {
+function savePracticeHistoryEntry(dateStr, memo, rows, overwriteId = null) {
   const sRun = rows.filter(r => r.type === "Run").length;
   const sPass = rows.filter(r => r.type === "Pass").length;
   const entry = {
-    id: Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+    id: overwriteId || (Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
     date: dateStr,
     memo: memo,
     runCount: sRun,
@@ -4607,11 +4651,12 @@ function savePracticeHistoryEntry(dateStr, memo, rows) {
     }))
   };
   if (typeof isCloudActive === "function" && isCloudActive()) {
-    CLOUD_STATE.history = [entry, ...(CLOUD_STATE.history || [])];
+    const filtered = (CLOUD_STATE.history || []).filter(e => e.id !== entry.id);
+    CLOUD_STATE.history = [entry, ...filtered];
     CLOUD_STATE.history.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.id > a.id ? 1 : -1));
     cloudSaveHistoryEntry(entry);
   } else {
-    const list = loadPracticeHistory();
+    const list = loadPracticeHistory().filter(e => e.id !== entry.id);
     list.unshift(entry);
     list.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.id > a.id ? 1 : -1));
     savePracticeHistoryList(list);
@@ -4620,7 +4665,74 @@ function savePracticeHistoryEntry(dateStr, memo, rows) {
   renderPracticePool();
 }
 
+window.pbEditHistory = function(id) {
+  const entry = loadPracticeHistory().find(e => e.id === id);
+  if (!entry) return;
+  if (PB_SELECTED.length > 0 && PB_EDITING_HIST_ID !== id) {
+    if (!confirm("作成中のスクリプトを破棄して、この履歴を編集画面に読み込みますか？")) return;
+  }
+
+  const allOff = getPracticeOffensePlays();
+  const bySrc = new Map();
+  allOff.forEach(p => {
+    const key = String(p.src || `${p.game} #${p.play}`).trim();
+    if (!bySrc.has(key)) bySrc.set(key, p);
+  });
+
+  PB_SELECTED = (entry.rows || []).map(r => {
+    const srcKey = String(r.src || "").trim();
+    if (srcKey && bySrc.has(srcKey)) {
+      return bySrc.get(srcKey);
+    }
+    // Fallback if Excel data changed: reconstruct compatible play object from saved row
+    let dn = r.dn ? Number(r.dn) : null;
+    let dist = r.dist ? Number(r.dist) : null;
+    if ((!dn || !dist) && r.situation) {
+      const m = String(r.situation).match(/^(\d+)\w*\s*&\s*(\d+)/);
+      if (m) {
+        if (!dn) dn = Number(m[1]);
+        if (!dist) dist = Number(m[2]);
+      }
+    }
+    let yardLn = null;
+    if (r.ballOn !== undefined && r.ballOn !== null && r.ballOn !== "") {
+      const b = Number(r.ballOn);
+      if (!isNaN(b)) yardLn = b <= 20 ? b : null;
+    }
+    return {
+      game: srcKey.split("#")[0].trim() || "Game",
+      play: srcKey.split("#")[1]?.trim() || "",
+      src: srcKey,
+      odk: "O",
+      dn: dn,
+      dist: dist,
+      yard_ln: yardLn,
+      hash: r.hash || "",
+      personnel: r.personnel || "",
+      form: r.formation || "",
+      raw_form: r.formation || "",
+      motion: r.motion || "",
+      shift: r.shift || "",
+      off_play: r.play || "",
+      type: r.type || ""
+    };
+  });
+
+  PB_EDITING_HIST_ID = entry.id;
+  PB_EDITING_HIST_META = { date: entry.date || "", memo: entry.memo || "" };
+  renderPracticePool();
+  renderPracticeScript();
+  const scOut = document.getElementById("scOutput");
+  if (scOut && typeof scOut.scrollIntoView === "function") {
+    scOut.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+};
+
 window.pbDeleteHistory = function(id) {
+  if (PB_EDITING_HIST_ID === id) {
+    PB_EDITING_HIST_ID = null;
+    PB_EDITING_HIST_META = null;
+  }
   if (typeof isCloudActive === "function" && isCloudActive()) {
     CLOUD_STATE.history = (CLOUD_STATE.history || []).filter(e => e.id !== id);
     cloudDeleteHistoryEntry(id);
@@ -4630,6 +4742,7 @@ window.pbDeleteHistory = function(id) {
   }
   renderPracticeHistory();
   renderPracticePool();
+  if (!PB_EDITING_HIST_ID) renderPracticeScript();
 };
 
 window.pbCopyHistoryExcel = function(id, btn) {
@@ -4696,6 +4809,7 @@ function renderPracticeHistory() {
                 <span style="font-size:12.5px;color:#475569;font-weight:600;">${total}プレー ・ ラン ${rPct}% (${e.runCount || 0}) / パス ${100 - rPct}% (${e.passCount || 0})</span>
               </div>
               <div style="display:flex;gap:6px;align-items:center;" onclick="event.stopPropagation();">
+                <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#1D4ED8;border-color:#93C5FD;background:#EFF6FF;" onclick="pbEditHistory('${escapeJs(e.id)}')">✏️ 編集</button>
                 <button type="button" class="sc-btn-primary" style="background:#047857;padding:4px 10px;font-size:12px;" onclick="pbCopyHistoryExcel('${escapeJs(e.id)}', this)">📋 Excel貼付</button>
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;" onclick="pbCopyHistory('${escapeJs(e.id)}', this)">📋 出力表記</button>
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#DC2626;" onclick="pbDeleteHistory('${escapeJs(e.id)}')">🗑 削除</button>
@@ -4707,6 +4821,11 @@ function renderPracticeHistory() {
                 <tbody>
                   ${e.rows.map((r, ri) => {
                     const dp = r.depth || (Math.floor(ri / 4) % 2 === 0 ? "1st" : "2nd");
+                    const srcKey = r.src || String(r.formatted || "").split("/")[0].trim();
+                    const pdfPages = typeof matchPdfPages === "function" ? matchPdfPages(srcKey) : [];
+                    const formattedCell = pdfPages.length > 0
+                      ? `<button type="button" class="pb-src-link" style="font-size:12px;" onclick="openPdfModal('${escapeJs(srcKey)}')" title="クリックしてプレー図を表示（${pdfPages.length}ページ）">${escapeHtml(r.formatted)}</button>`
+                      : `${escapeHtml(r.formatted)}`;
                     return `
                     <tr>
                       <td class="num">${r.no}</td>
@@ -4717,7 +4836,7 @@ function renderPracticeHistory() {
                       <td>${r.formation ? escapeHtml(r.formation) : dash}${r.shift ? `<span class="sc-motion" style="color:#0369A1;">Shift: ${escapeHtml(r.shift)}</span>` : ""}${r.motion ? `<span class="sc-motion">Motion: ${escapeHtml(r.motion)}</span>` : ""}</td>
                       <td class="play">${escapeHtml(r.play)}</td>
                       <td>${r.type ? `<span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span>` : dash}</td>
-                      <td style="font-family:monospace;font-size:12px;color:#0F172A;font-weight:600;background:#F8FAFC;user-select:all;">${escapeHtml(r.formatted)}</td>
+                      <td style="font-family:monospace;font-size:12px;color:#0F172A;font-weight:600;background:#F8FAFC;${pdfPages.length ? "" : "user-select:all;"}">${formattedCell}</td>
                     </tr>`;
                   }).join("")}
                 </tbody>
@@ -4834,6 +4953,7 @@ function refreshPracticePdfLinks() {
     renderPracticePool();
     renderPracticeScript();
   }
+  if (typeof renderPracticeHistory === "function") renderPracticeHistory();
   if (typeof wtBlockRenderResult === "function") wtBlockRenderResult();
 }
 
@@ -5254,6 +5374,10 @@ function resetLocalWorkspaceViews() {
   PARSED_TEMP_PLAYS = null;
   RAW_DATA = [];
   if (typeof PB_SELECTED !== "undefined") PB_SELECTED = [];
+  if (typeof PB_EDITING_HIST_ID !== "undefined") {
+    PB_EDITING_HIST_ID = null;
+    PB_EDITING_HIST_META = null;
+  }
   if (typeof SCRIPT_MODES !== "undefined") {
     SCRIPT_MODES.walkthrough.last = null;
     SCRIPT_MODES.walkthroughBlock.last = null;
