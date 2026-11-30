@@ -19,6 +19,8 @@
       pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     }
   </script>
+  <!-- pdf-lib for lossless diagram PDF extraction & merging -->
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <!-- Firebase Compat SDK (works on both HTTPS and file:// Safari) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
@@ -2217,6 +2219,12 @@
       </div>
 
       <div class="scout-card" style="margin-top:18px;">
+        <div class="no-print" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;color:#0F172A;cursor:pointer;user-select:none;">
+            <input type="checkbox" id="wtbSortBallOnDesc" checked style="width:16px;height:16px;accent-color:#2563EB;cursor:pointer;">
+            <span>Ball On が大きい順に並べる（各ブロック内・例: 8 → 4 → 2）</span>
+          </label>
+        </div>
         <button type="button" id="wtbGenerateBtn" class="wtb-generate-btn no-print" onclick="wtBlockGenerate()">🚀 スクリプトを生成する</button>
         <div id="wtbResultArea" style="margin-top:16px;"></div>
       </div>
@@ -2325,6 +2333,7 @@
             <select id="pbZone" style="min-width:112px;">
               <option value="normal" selected>Normal</option>
               <option value="rz">Red Zone</option>
+              <option value="all">ALL</option>
             </select>
           </label>
           <button type="button" class="sc-btn-ghost" id="pbResetSearch" style="padding:6px 10px;font-size:12px;color:#DC2626;">条件リセット</button>
@@ -3461,13 +3470,18 @@ function buildScriptFor(mode) {
   });
 
   const dlBtnId = p + "DlFbd";
+  const dlPdfBtnId = p + "DlPdf";
   const copyBtnId = p + "CopyFormatted";
   const copyExcelBtnId = p + "CopyExcelTsv";
   const fbdFileLabel = mode === "walkthrough" ? "walkthrough.fbd" : "script.fbd";
+  const pdfFileLabel = mode === "walkthrough" ? "walkthrough.pdf" : "script.pdf";
+  const hasPdf = PDF_STORE.files.length > 0;
+  const pdfStat = hasPdf ? countPdfMatchesForRows(script) : { matchedRows: 0, totalPages: 0 };
 
   out.innerHTML = `
     <div class="sc-actions">
       <button class="sc-btn-fbd" id="${dlBtnId}" ${fbdTotalCards ? "" : "disabled"} title="${hasFbd ? "" : "「1. インポート」で .fbd ファイルをドロップすると有効になります"}">🏈 ${fbdFileLabel} をダウンロード${hasFbd ? ` (${fbdMatchedRows}/${script.length}プレー・${fbdTotalCards}枚)` : "（FBD未読込）"}</button>
+      <button class="sc-btn-primary" id="${dlPdfBtnId}" style="background:#2563EB;" ${pdfStat.totalPages ? "" : "disabled"} title="${hasPdf ? "" : "「1. インポート」の③で図面PDFをドロップすると有効になります"}">📑 ${pdfFileLabel}${hasPdf ? ` (${pdfStat.matchedRows}/${script.length}・${pdfStat.totalPages}P)` : "（PDF未読込）"}</button>
       <button class="sc-btn-primary" id="${copyExcelBtnId}" style="background:#047857;">📋 Excel貼付コピー (C〜I列)</button>
       <button class="sc-btn-ghost" id="${copyBtnId}">📋 出力表記コピー</button>
       <span style="font-size:12px;color:var(--text-muted);align-self:center;">対象: ${escapeHtml(games)} ・ 相手オフェンス ${pool.length} スナップ ・ シード ${seed}</span>
@@ -3515,6 +3529,7 @@ function buildScriptFor(mode) {
   `;
 
   document.getElementById(dlBtnId).onclick = () => downloadScriptFbd(mode);
+  document.getElementById(dlPdfBtnId).onclick = e => downloadScriptPdf(mode, e.currentTarget);
   document.getElementById(copyExcelBtnId).onclick = e => copyExcelPasteTsv(script, e.currentTarget);
   document.getElementById(copyBtnId).onclick = async e => {
     const text = script.map(r => r.formatted).join("\n");
@@ -4484,6 +4499,9 @@ function renderPracticeScript() {
         </tbody>
       </table>`;
 
+  const hasPdf = PDF_STORE.files.length > 0;
+  const pdfStat = hasPdf ? countPdfMatchesForRows(rows) : { matchedRows: 0, totalPages: 0 };
+
   out.innerHTML = `
     <div class="pb-panel-card">
       <div class="pb-panel-title">
@@ -4498,6 +4516,7 @@ function renderPracticeScript() {
       </div>
       <div class="sc-actions" style="margin-bottom:10px;">
         <button class="sc-btn-fbd" id="scDlFbd" style="padding:7px 12px;font-size:12.5px;" ${fbdTotalCards ? "" : "disabled"} title="${hasFbd ? "" : "「1. インポート」で .fbd ファイルをドロップすると有効になります"}">🏈 script.fbd${hasFbd ? ` (${fbdMatchedRows}/${rows.length}・${fbdTotalCards}枚)` : "（FBD未読込）"}</button>
+        <button class="sc-btn-primary" id="scDlPdf" style="background:#2563EB;padding:7px 12px;font-size:12.5px;" ${pdfStat.totalPages ? "" : "disabled"} title="${hasPdf ? "" : "「1. インポート」の③で図面PDFをドロップすると有効になります"}">📑 script.pdf${hasPdf ? ` (${pdfStat.matchedRows}/${rows.length}・${pdfStat.totalPages}P)` : "（PDF未読込）"}</button>
         <button class="sc-btn-primary" id="scCopyExcelTsv" style="background:#047857;padding:7px 12px;font-size:12.5px;">📋 Excel貼付コピー (C〜I列)</button>
         <button class="sc-btn-ghost" id="scCopyFormatted" style="padding:7px 12px;font-size:12.5px;">📋 出力表記コピー</button>
         <button class="sc-btn-ghost" id="scClearBtn" style="color:#DC2626;margin-left:auto;padding:7px 12px;font-size:12.5px;">🗑 すべてクリア</button>
@@ -4519,6 +4538,7 @@ function renderPracticeScript() {
     }
   };
   document.getElementById("scDlFbd").onclick = () => downloadScriptFbd("practice");
+  document.getElementById("scDlPdf").onclick = e => downloadScriptPdf("practice", e.currentTarget);
   document.getElementById("scClearBtn").onclick = () => pbClearAll();
   document.getElementById("scCopyExcelTsv").onclick = e => copyExcelPasteTsv(rows, e.currentTarget);
   document.getElementById("scCopyFormatted").onclick = async e => {
@@ -4888,6 +4908,94 @@ function renderSrcCell(srcText) {
   }
   return `<span class="pb-src-plain">${safe}</span>`;
 }
+
+function countPdfMatchesForRows(rows) {
+  let matchedRows = 0;
+  let totalPages = 0;
+  (rows || []).forEach(r => {
+    const pages = matchPdfPages(r.src);
+    if (pages.length) {
+      matchedRows++;
+      totalPages += pages.length;
+    }
+  });
+  return { matchedRows, totalPages };
+}
+
+window.downloadScriptPdf = async function(mode = "practice", btn = null) {
+  const st = SCRIPT_MODES[mode];
+  const target = st?.last || (mode === "practice" ? LAST_SCRIPT : null);
+  const rows = target?.rows || [];
+  if (!rows.length) {
+    alert("出力対象のスクリプトがありません。");
+    return;
+  }
+  if (!PDF_STORE.files.length) {
+    alert("図面PDFが読み込まれていません。「1. インポート」の③で図面PDFを取り込んでください。");
+    return;
+  }
+  if (typeof PDFLib === "undefined" || !PDFLib.PDFDocument) {
+    alert("PDF結合ライブラリ（pdf-lib）の読み込みに失敗しました。ネット接続を確認して再読み込みしてください。");
+    return;
+  }
+
+  const origText = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ PDF作成中...";
+  }
+
+  try {
+    const outDoc = await PDFLib.PDFDocument.create();
+    const srcDocCache = new Map();
+    let addedPages = 0;
+
+    for (const r of rows) {
+      const pages = matchPdfPages(r.src);
+      if (!pages.length) continue;
+      for (const pg of pages) {
+        let srcDoc = srcDocCache.get(pg.fileName);
+        if (!srcDoc) {
+          const fileEntry = PDF_STORE.files.find(f => f.name === pg.fileName);
+          if (!fileEntry || !fileEntry.bytes) continue;
+          srcDoc = await PDFLib.PDFDocument.load(fileEntry.bytes, { ignoreEncryption: true });
+          srcDocCache.set(pg.fileName, srcDoc);
+        }
+        const pageIdx = pg.pageNum - 1;
+        if (pageIdx < 0 || pageIdx >= srcDoc.getPageCount()) continue;
+        const [copied] = await outDoc.copyPages(srcDoc, [pageIdx]);
+        outDoc.addPage(copied);
+        addedPages++;
+      }
+    }
+
+    if (addedPages === 0) {
+      alert("スクリプトに一致する図面PDFページが見つかりませんでした。「1. インポート」の③でPDFの解析（✓）が完了しているか確認してください。");
+      return;
+    }
+
+    const pdfBytes = await outDoc.save();
+    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const school = getSchoolName();
+    const baseName = (mode === "walkthrough" || mode === "walkthroughBlock") ? "walkthrough.pdf" : "script.pdf";
+    a.download = (school ? school + "_" : "") + baseName;
+    a.href = url;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  } catch (err) {
+    console.error("PDF merge/download error:", err);
+    alert("PDFの作成に失敗しました: " + (err.message || err));
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+};
 
 let pdfModalRenderSeq = 0;
 
@@ -6046,13 +6154,17 @@ function wtBlockRenderResult() {
   });
   SCRIPT_MODES.walkthroughBlock.last = { dataRef: RAW_DATA, rows: fbdRows };
 
+  const hasPdf = PDF_STORE.files.length > 0;
+  const pdfStat = hasPdf ? countPdfMatchesForRows(rows) : { matchedRows: 0, totalPages: 0 };
+
   area.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;" class="no-print">
       <div style="font-size:16px;font-weight:800;color:#0F172A;">生成結果（全 ${rows.length} プレー）</div>
       <div class="wtb-row">
         <button type="button" class="wtb-btn emerald" onclick="wtBlockCopyExcelTsv(this)">📋 Excel貼付コピー (C〜I列)</button>
         <button type="button" class="wtb-btn" onclick="wtBlockDownloadXLSX()">📊 Excel(.xlsx)</button>
-        ${hasFbd ? `<button type="button" class="wtb-btn indigo" onclick="downloadScriptFbd('walkthroughBlock')" ${fbdTotalCards ? "" : "disabled"}>🏈 walkthrough.fbd ダウンロード（${fbdMatchedRows}/${rows.length}プレー・${fbdTotalCards}枚）</button>` : ""}
+        ${hasFbd ? `<button type="button" class="wtb-btn indigo" onclick="downloadScriptFbd('walkthroughBlock')" ${fbdTotalCards ? "" : "disabled"}>🏈 walkthrough.fbd（${fbdMatchedRows}/${rows.length}・${fbdTotalCards}枚）</button>` : ""}
+        ${hasPdf ? `<button type="button" class="wtb-btn" style="background:#2563EB;border-color:#2563EB;color:#FFFFFF;" onclick="downloadScriptPdf('walkthroughBlock', this)" ${pdfStat.totalPages ? "" : "disabled"}>📑 walkthrough.pdf（${pdfStat.matchedRows}/${rows.length}・${pdfStat.totalPages}P）</button>` : ""}
         <button type="button" class="wtb-btn" onclick="wtBlockCopyForms(this)">📋 FORM列コピー</button>
       </div>
     </div>
@@ -6389,6 +6501,15 @@ window.wtBlockGenerate = function() {
     } else {
       alert(`【お知らせ】ブロック ${i + 1} (${block.depth}) は ${block.plays} プレイ指定されましたが、他のブロックで使用されていない条件一致プレーが ${filtered.length} 件しかなかったため、重複を避けて ${filtered.length} 件のみ抽出しました。`);
       sampled = wtBlockShuffle(filtered);
+    }
+
+    const sortByBallOn = document.getElementById("wtbSortBallOnDesc")?.checked !== false;
+    if (sortByBallOn) {
+      const toGoalNum = p => {
+        if (p.yard_ln == null || isNaN(p.yard_ln)) return -Infinity;
+        return p.yard_ln < 0 ? 100 + p.yard_ln : p.yard_ln;
+      };
+      sampled.sort((a, b) => toGoalNum(b.p) - toGoalNum(a.p));
     }
 
     sampled.forEach(({ p, pid }) => {
