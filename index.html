@@ -2321,6 +2321,12 @@
               <option value="none">なし</option>
             </select>
           </label>
+          <label class="pb-field">Zone
+            <select id="pbZone" style="min-width:112px;">
+              <option value="normal" selected>Normal</option>
+              <option value="rz">Red Zone</option>
+            </select>
+          </label>
           <button type="button" class="sc-btn-ghost" id="pbResetSearch" style="padding:6px 10px;font-size:12px;color:#DC2626;">条件リセット</button>
         </div>
 
@@ -3269,12 +3275,12 @@ function formatBallOnForExcel(yardLn) {
 }
 
 function formatPracticeBallOn(yardLn, dist) {
-  // Red Zone exception: if actual ball position is 25yd or less from goal (1..25), keep actual Ball On
+  // Red Zone exception: if actual ball position is 20yd or less from goal (1..20), keep actual Ball On
   if (yardLn !== undefined && yardLn !== null && yardLn !== "") {
     const y = Number(yardLn);
     if (!isNaN(y)) {
       const toGoal = y < 0 ? 100 + y : y;
-      if (toGoal >= 1 && toGoal <= 25) {
+      if (toGoal >= 1 && toGoal <= 20) {
         return String(toGoal);
       }
     }
@@ -4124,7 +4130,7 @@ function populatePracticeSearchOptions() {
   PB_PLAY_OPTIONS = [...new Set(all.map(p => p.off_play).filter(v => v && v !== "UNKNOWN"))].sort();
 }
 
-["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbType", "pbMotionShift"].forEach(id => {
+["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbType", "pbMotionShift", "pbZone"].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.onchange = () => renderPracticePool();
 });
@@ -4167,6 +4173,8 @@ if (pbResetBtn) {
       const el = document.getElementById(id);
       if (el) el.value = "";
     });
+    const zEl = document.getElementById("pbZone");
+    if (zEl) zEl.value = "normal";
     renderPracticePool();
   };
 }
@@ -4181,6 +4189,7 @@ function filterPracticePool() {
   const plVal = (document.getElementById("pbPlay")?.value || "").trim().toLowerCase();
   const tVal = document.getElementById("pbType")?.value || "";
   const msVal = document.getElementById("pbMotionShift")?.value || "";
+  const zoneVal = document.getElementById("pbZone")?.value || "normal";
 
   return all.filter(p => {
     if (gVal && p.game !== gVal) return false;
@@ -4202,6 +4211,13 @@ function filterPracticePool() {
       if (msVal === "shift" && !(!hasMotion && hasShift)) return false;
       if (msVal === "both" && !(hasMotion && hasShift)) return false;
       if (msVal === "none" && !(!hasMotion && !hasShift)) return false;
+    }
+    if (zoneVal) {
+      const hasY = (p.yard_ln !== null && p.yard_ln !== undefined && !isNaN(p.yard_ln));
+      const toGoal = hasY ? (p.yard_ln < 0 ? 100 + p.yard_ln : p.yard_ln) : null;
+      const isRz = (toGoal !== null && toGoal >= 1 && toGoal <= 20);
+      if (zoneVal === "rz" && !isRz) return false;
+      if (zoneVal === "normal" && isRz) return false;
     }
     return true;
   });
