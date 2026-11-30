@@ -4307,15 +4307,16 @@ function renderPracticePool() {
   const body = document.getElementById("pbPoolBody");
   if (!head || !body) return;
 
-  head.innerHTML = `<tr><th style="width:110px;">追加</th><th>過去回数（スナップ / PLAY計）</th><th>Src（試合 #No）</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th>${hasFbd ? "<th>FBD</th>" : ""}</tr>`;
+  head.innerHTML = `<tr><th style="width:110px;">追加</th><th>過去回数（スナップ / PLAY計）</th><th>Src（試合 #No）</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th>${hasFbd ? "<th>FBD</th>" : ""}</tr>`;
 
   if (!PB_CURRENT_POOL.length) {
-    body.innerHTML = `<tr><td colspan="${hasFbd ? 10 : 9}" style="color:var(--text-muted);text-align:center;padding:24px;">条件に一致するプレーがありません</td></tr>`;
+    body.innerHTML = `<tr><td colspan="${hasFbd ? 11 : 10}" style="color:var(--text-muted);text-align:center;padding:24px;">条件に一致するプレーがありません</td></tr>`;
     return;
   }
 
   body.innerHTML = PB_CURRENT_POOL.map((p, idx) => {
     const srcText = p.src || `${p.game} #${p.play}`;
+    const ballOnStr = formatBallOnForExcel(p.yard_ln);
     const dist = p.dist != null ? p.dist : (p.dn === 1 ? 10 : "?");
     const ddStr = p.dn ? `${SC_ORD[p.dn] || p.dn} & ${dist}` : "-";
     const added = selCounts[srcText] || 0;
@@ -4346,6 +4347,7 @@ function renderPracticePool() {
         </td>
         <td>${histCell}</td>
         <td class="sc-src">${renderSrcCell(srcText)}</td>
+        <td>${ballOnStr ? escapeHtml(ballOnStr) : dash}</td>
         <td>${escapeHtml(ddStr)}</td>
         <td>${p.hash ? escapeHtml(p.hash) : dash}</td>
         <td>${p.personnel ? escapeHtml(p.personnel) : dash}</td>
