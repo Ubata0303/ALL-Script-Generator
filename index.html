@@ -5104,15 +5104,15 @@ async function indexPdfFile(entry) {
     rebuildPdfIndex();
     renderPdfChips();
     refreshPracticePdfLinks();
+    if (typeof saveActiveWorkspaceCache === "function") saveActiveWorkspaceCache();
   }
 }
 
 async function indexAllPdfFiles() {
-  for (const entry of PDF_STORE.files) {
-    if (!entry.indexed && !entry.indexing) {
-      await indexPdfFile(entry);
-    }
-  }
+  const targets = PDF_STORE.files.filter(entry => !entry.indexed && !entry.indexing);
+  if (!targets.length) return;
+  await Promise.all(targets.map(entry => indexPdfFile(entry)));
+  if (typeof saveActiveWorkspaceCache === "function") saveActiveWorkspaceCache();
 }
 
 function matchPdfPages(srcText) {
@@ -5281,7 +5281,19 @@ window.openPdfModal = async function(srcText) {
     const wrap = document.getElementById(`pdfCanvasWrap_${i}`);
     if (!wrap) continue;
     try {
-      const page = await pg.doc.getPage(pg.pageNum);
+      let doc = pg.doc;
+      if (!doc) {
+        const entry = PDF_STORE.files.find(f => f.name === pg.fileName);
+        if (entry && entry.doc) {
+          doc = entry.doc;
+        } else if (entry && entry.bytes && typeof pdfjsLib !== "undefined") {
+          doc = await pdfjsLib.getDocument({ data: entry.bytes.slice(), isEvalSupported: false }).promise;
+          entry.doc = doc;
+        }
+        pg.doc = doc;
+      }
+      if (!doc) throw new Error("PDF document unavailable");
+      const page = await doc.getPage(pg.pageNum);
       if (seq !== pdfModalRenderSeq) return;
       const viewport = page.getViewport({ scale: baseScale * dpr });
       const canvas = document.createElement("canvas");
@@ -5465,19 +5477,20 @@ async function writeChunkedString(wsRef, prefix, str) {
     chunks.push(str.slice(i, i + CLOUD_CHUNK_SIZE));
   }
   if (!chunks.length) chunks.push("");
-  for (let i = 0; i < chunks.length; i++) {
-    await wsRef.collection("chunks").doc(`${prefix}_${i}`).set({ data: chunks[i] });
-  }
+  await Promise.all(chunks.map((c, i) =>
+    wsRef.collection("chunks").doc(`${prefix}_${i}`).set({ data: c })
+  ));
   return chunks.length;
 }
 
 async function readChunkedString(wsRef, prefix, chunkCount) {
-  const parts = [];
-  for (let i = 0; i < chunkCount; i++) {
-    const snap = await wsRef.collection("chunks").doc(`${prefix}_${i}`).get();
+  const snaps = await Promise.all(
+    Array.from({ length: chunkCount }, (_, i) => wsRef.collection("chunks").doc(`${prefix}_${i}`).get())
+  );
+  const parts = snaps.map((snap, i) => {
     if (!snap.exists) throw new Error(`Missing chunk ${prefix}_${i}`);
-    parts.push(snap.data().data || "");
-  }
+    return snap.data().data || "";
+  });
   return parts.join("");
 }
 
@@ -5677,6 +5690,32 @@ function applySchoolNameFromWorkspace(wsName) {
 }
 
 let wsSwitchSeq = 0;
+let ACTIVE_WS_CACHE_META = null; // { wsId, updatedAt, excelFileName, excelPlays }
+
+function saveActiveWorkspaceCache() {
+  if (!isCloudActive() || !ACTIVE_WS_CACHE_META || ACTIVE_WS_CACHE_META.wsId !== CLOUD_STATE.wsId) return;
+  const wsId = CLOUD_STATE.wsId;
+  const updatedAt = ACTIVE_WS_CACHE_META.updatedAt;
+  if (!updatedAt) return;
+  const payload = {
+    updatedAt: updatedAt,
+    excel: ACTIVE_WS_CACHE_META.excelPlays ? {
+      fileName: ACTIVE_WS_CACHE_META.excelFileName || "クラウドExcelデータ",
+      plays: ACTIVE_WS_CACHE_META.excelPlays
+    } : null,
+    fbds: FBD_STORE.files.map(f => ({ name: f.name, rawBytes: f.rawBytes })),
+    pdfs: PDF_STORE.files.map(f => ({
+      name: f.name,
+      bytes: f.bytes,
+      pageCount: f.pageCount || null,
+      indexed: !!f.indexed,
+      pageKeys: f.indexed && Array.isArray(f.pages)
+        ? f.pages.map(pg => ({ pageNum: pg.pageNum, keys: pg.keys || [] }))
+        : null
+    }))
+  };
+  idbSet("ws_cache_" + wsId, payload);
+}
 
 async function switchWorkspace(wsId) {
   if (!CLOUD_STATE.db || !wsId) return;
@@ -5688,6 +5727,7 @@ async function switchWorkspace(wsId) {
 
   CLOUD_STATE.wsId = wsId;
   CLOUD_STATE.history = [];
+  ACTIVE_WS_CACHE_META = null;
   localStorage.setItem(WS_STORAGE_KEY, wsId);
   const curWs = CLOUD_STATE.workspaces.find(w => w.id === wsId);
   if (curWs && curWs.name) applySchoolNameFromWorkspace(curWs.name);
@@ -5697,7 +5737,10 @@ async function switchWorkspace(wsId) {
   beginCloudSync("⏳ データ読込中...");
   try {
     const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
-    const docSnap = await wsRef.get();
+    const [docSnap, localCache] = await Promise.all([
+      wsRef.get(),
+      idbGet("ws_cache_" + wsId)
+    ]);
     if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
     const meta = docSnap.exists ? (docSnap.data() || {}) : {};
 
@@ -5714,38 +5757,123 @@ async function switchWorkspace(wsId) {
       console.error("History snapshot error:", err);
     });
 
-    // 2) Restore Excel from chunks
-    if (meta.excel && meta.excel.chunkCount > 0) {
-      try {
-        const jsonStr = await readChunkedString(wsRef, "excel", meta.excel.chunkCount);
+    const cacheValid = !!(localCache && meta.updatedAt && localCache.updatedAt === meta.updatedAt);
+
+    if (cacheValid) {
+      // Fast path: restore Excel, FBD, and PDF (+ pre-indexed PDF keys) directly from local IndexedDB cache
+      if (localCache.excel && Array.isArray(localCache.excel.plays) && localCache.excel.plays.length) {
+        ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt, excelFileName: localCache.excel.fileName, excelPlays: localCache.excel.plays };
+        processIncomingPlays(localCache.excel.fileName || "クラウドExcelデータ", localCache.excel.plays, true);
+      } else {
+        ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt, excelFileName: null, excelPlays: null };
+        if (typeof renderPracticeHistory === "function") renderPracticeHistory();
+        if (typeof renderPracticeScript === "function") renderPracticeScript();
+      }
+
+      if (Array.isArray(localCache.fbds) && localCache.fbds.length) {
+        const parsedFbds = (await Promise.all(localCache.fbds.map(async item => {
+          try {
+            const u8 = item.rawBytes instanceof Uint8Array ? item.rawBytes : new Uint8Array(item.rawBytes);
+            const parsed = await parseFbdBuffer(u8, item.name);
+            parsed.rawBytes = u8;
+            return parsed;
+          } catch (e) { console.error("Cached FBD restore error:", item.name, e); return null; }
+        }))).filter(Boolean);
         if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
-        meta.excel.storedBytes = new Blob([jsonStr]).size;
-        const plays = JSON.parse(jsonStr);
-        if (Array.isArray(plays) && plays.length) {
-          processIncomingPlays(meta.excel.fileName || "クラウドExcelデータ", plays, true);
+        FBD_STORE.files = parsedFbds;
+        rebuildFbdIndex();
+        renderFbdChips();
+        if (RAW_DATA.length) {
+          if (typeof renderPracticePool === "function") renderPracticePool();
+          if (typeof renderPracticeScript === "function") renderPracticeScript();
         }
-      } catch (e) { console.error("Cloud Excel restore error:", e); }
+      }
+
+      if (Array.isArray(localCache.pdfs) && localCache.pdfs.length) {
+        const restoredPdfs = localCache.pdfs.map(item => {
+          const u8 = item.bytes instanceof Uint8Array ? item.bytes : new Uint8Array(item.bytes);
+          const hasKeys = item.indexed && Array.isArray(item.pageKeys);
+          return {
+            name: item.name,
+            size: u8.length,
+            bytes: u8,
+            pageCount: item.pageCount != null ? item.pageCount : estimatePdfPageCount(u8),
+            pages: hasKeys ? item.pageKeys.map(pk => ({ pageNum: pk.pageNum, doc: null, keys: pk.keys || [] })) : [],
+            doc: null,
+            indexing: false,
+            indexed: hasKeys,
+            error: null
+          };
+        });
+        PDF_STORE.files = restoredPdfs;
+        rebuildPdfIndex();
+        renderPdfChips();
+        refreshPracticePdfLinks();
+        if (restoredPdfs.some(p => !p.indexed)) indexAllPdfFiles();
+      }
+
+      updateLocalWorkspaceMeta(wsId, meta);
+      endCloudSync(false);
+      return;
+    }
+
+    // Cloud path: download Excel, all FBDs, and all PDFs in parallel!
+    const excelPromise = (meta.excel && meta.excel.chunkCount > 0)
+      ? readChunkedString(wsRef, "excel", meta.excel.chunkCount)
+          .then(jsonStr => {
+            meta.excel.storedBytes = new Blob([jsonStr]).size;
+            return { fileName: meta.excel.fileName || "クラウドExcelデータ", plays: JSON.parse(jsonStr) };
+          })
+          .catch(e => { console.error("Cloud Excel restore error:", e); return null; })
+      : Promise.resolve(null);
+
+    const fbdPromise = (Array.isArray(meta.fbdFiles) && meta.fbdFiles.length)
+      ? Promise.all(meta.fbdFiles.map(async fmeta => {
+          try {
+            const b64 = await readChunkedString(wsRef, "fbd_" + fmeta.id, fmeta.chunkCount);
+            fmeta.storedBytes = b64.length;
+            const u8 = base64ToUint8(b64);
+            const parsed = await parseFbdBuffer(u8, fmeta.name);
+            parsed.rawBytes = u8;
+            return parsed;
+          } catch (e) { console.error("Cloud FBD restore error:", fmeta.name, e); return null; }
+        })).then(arr => arr.filter(Boolean))
+      : Promise.resolve([]);
+
+    const pdfPromise = (Array.isArray(meta.pdfFiles) && meta.pdfFiles.length)
+      ? Promise.all(meta.pdfFiles.map(async pmeta => {
+          try {
+            const b64 = await readChunkedString(wsRef, "pdf_" + pmeta.id, pmeta.chunkCount);
+            pmeta.storedBytes = b64.length;
+            const u8 = base64ToUint8(b64);
+            return {
+              name: pmeta.name,
+              size: u8.length,
+              bytes: u8,
+              pageCount: pmeta.pageCount != null ? pmeta.pageCount : estimatePdfPageCount(u8),
+              pages: [],
+              doc: null,
+              indexing: false,
+              indexed: false,
+              error: null
+            };
+          } catch (e) { console.error("Cloud PDF restore error:", pmeta.name, e); return null; }
+        })).then(arr => arr.filter(Boolean))
+      : Promise.resolve([]);
+
+    const [excelRes, restoredFbds, restoredPdfs] = await Promise.all([excelPromise, fbdPromise, pdfPromise]);
+    if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
+
+    if (excelRes && Array.isArray(excelRes.plays) && excelRes.plays.length) {
+      ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt || Date.now(), excelFileName: excelRes.fileName, excelPlays: excelRes.plays };
+      processIncomingPlays(excelRes.fileName, excelRes.plays, true);
     } else {
+      ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt || Date.now(), excelFileName: null, excelPlays: null };
       if (typeof renderPracticeHistory === "function") renderPracticeHistory();
       if (typeof renderPracticeScript === "function") renderPracticeScript();
     }
 
-    // 3) Restore FBD files from chunks
-    if (Array.isArray(meta.fbdFiles) && meta.fbdFiles.length) {
-      const restoredFbds = [];
-      for (const fmeta of meta.fbdFiles) {
-        if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
-        try {
-          const b64 = await readChunkedString(wsRef, "fbd_" + fmeta.id, fmeta.chunkCount);
-          if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
-          fmeta.storedBytes = b64.length;
-          const u8 = base64ToUint8(b64);
-          const parsed = await parseFbdBuffer(u8, fmeta.name);
-          parsed.rawBytes = u8;
-          restoredFbds.push(parsed);
-        } catch (e) { console.error("Cloud FBD restore error:", fmeta.name, e); }
-      }
-      if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
+    if (restoredFbds.length) {
       FBD_STORE.files = restoredFbds;
       rebuildFbdIndex();
       renderFbdChips();
@@ -5755,35 +5883,13 @@ async function switchWorkspace(wsId) {
       }
     }
 
-    // 4) Restore PDF files from chunks
-    if (Array.isArray(meta.pdfFiles) && meta.pdfFiles.length) {
-      const restoredPdfs = [];
-      for (const pmeta of meta.pdfFiles) {
-        if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
-        try {
-          const b64 = await readChunkedString(wsRef, "pdf_" + pmeta.id, pmeta.chunkCount);
-          if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
-          pmeta.storedBytes = b64.length;
-          const u8 = base64ToUint8(b64);
-          restoredPdfs.push({
-            name: pmeta.name,
-            size: u8.length,
-            bytes: u8,
-            pageCount: pmeta.pageCount != null ? pmeta.pageCount : estimatePdfPageCount(u8),
-            pages: [],
-            doc: null,
-            indexing: false,
-            indexed: false,
-            error: null
-          });
-        } catch (e) { console.error("Cloud PDF restore error:", pmeta.name, e); }
-      }
-      if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
+    if (restoredPdfs.length) {
       PDF_STORE.files = restoredPdfs;
       renderPdfChips();
       indexAllPdfFiles();
     }
 
+    saveActiveWorkspaceCache();
     updateLocalWorkspaceMeta(wsId, meta);
     endCloudSync(false);
   } catch (err) {
@@ -5796,16 +5902,20 @@ async function cloudSyncExcel(fileName, plays) {
   if (!isCloudActive()) return;
   beginCloudSync("⏳ Excel保存中...");
   try {
-    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
+    const wsId = CLOUD_STATE.wsId;
+    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
     await deleteChunksByPrefix(wsRef, "excel_");
     const jsonStr = JSON.stringify(plays);
     const chunkCount = await writeChunkedString(wsRef, "excel", jsonStr);
     const excelMeta = { fileName, chunkCount, playCount: plays.length, storedBytes: new Blob([jsonStr]).size };
+    const now = Date.now();
     await wsRef.set({
       excel: excelMeta,
-      updatedAt: Date.now()
+      updatedAt: now
     }, { merge: true });
-    updateLocalWorkspaceMeta(CLOUD_STATE.wsId, { excel: excelMeta });
+    ACTIVE_WS_CACHE_META = { ...(ACTIVE_WS_CACHE_META || {}), wsId, updatedAt: now, excelFileName: fileName, excelPlays: plays };
+    saveActiveWorkspaceCache();
+    updateLocalWorkspaceMeta(wsId, { excel: excelMeta, updatedAt: now });
     endCloudSync(false);
   } catch (err) {
     console.error("Cloud Excel sync error:", err);
@@ -5818,10 +5928,14 @@ async function cloudClearExcel() {
   if (!isCloudActive()) return;
   beginCloudSync("⏳ Excel削除中...");
   try {
-    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
+    const wsId = CLOUD_STATE.wsId;
+    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
     await deleteChunksByPrefix(wsRef, "excel_");
-    await wsRef.set({ excel: null, updatedAt: Date.now() }, { merge: true });
-    updateLocalWorkspaceMeta(CLOUD_STATE.wsId, { excel: null });
+    const now = Date.now();
+    await wsRef.set({ excel: null, updatedAt: now }, { merge: true });
+    ACTIVE_WS_CACHE_META = { ...(ACTIVE_WS_CACHE_META || {}), wsId, updatedAt: now, excelFileName: null, excelPlays: null };
+    saveActiveWorkspaceCache();
+    updateLocalWorkspaceMeta(wsId, { excel: null, updatedAt: now });
     endCloudSync(false);
   } catch (err) {
     console.error("Cloud Excel clear error:", err);
@@ -5833,17 +5947,20 @@ async function cloudSyncFbd() {
   if (!isCloudActive()) return;
   beginCloudSync("⏳ FBD保存中...");
   try {
-    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
+    const wsId = CLOUD_STATE.wsId;
+    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
     await deleteChunksByPrefix(wsRef, "fbd_");
-    const metas = [];
-    for (const f of FBD_STORE.files) {
+    const metas = await Promise.all(FBD_STORE.files.map(async f => {
       const fid = safeDocId(f.name);
       const b64 = uint8ToBase64(f.rawBytes);
       const chunkCount = await writeChunkedString(wsRef, "fbd_" + fid, b64);
-      metas.push({ id: fid, name: f.name, size: f.rawBytes.length, storedBytes: b64.length, chunkCount });
-    }
-    await wsRef.set({ fbdFiles: metas, updatedAt: Date.now() }, { merge: true });
-    updateLocalWorkspaceMeta(CLOUD_STATE.wsId, { fbdFiles: metas });
+      return { id: fid, name: f.name, size: f.rawBytes.length, storedBytes: b64.length, chunkCount };
+    }));
+    const now = Date.now();
+    await wsRef.set({ fbdFiles: metas, updatedAt: now }, { merge: true });
+    ACTIVE_WS_CACHE_META = { ...(ACTIVE_WS_CACHE_META || {}), wsId, updatedAt: now };
+    saveActiveWorkspaceCache();
+    updateLocalWorkspaceMeta(wsId, { fbdFiles: metas, updatedAt: now });
     endCloudSync(false);
   } catch (err) {
     console.error("Cloud FBD sync error:", err);
@@ -5856,10 +5973,14 @@ async function cloudClearFbd() {
   if (!isCloudActive()) return;
   beginCloudSync("⏳ FBD削除中...");
   try {
-    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
+    const wsId = CLOUD_STATE.wsId;
+    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
     await deleteChunksByPrefix(wsRef, "fbd_");
-    await wsRef.set({ fbdFiles: [], updatedAt: Date.now() }, { merge: true });
-    updateLocalWorkspaceMeta(CLOUD_STATE.wsId, { fbdFiles: [] });
+    const now = Date.now();
+    await wsRef.set({ fbdFiles: [], updatedAt: now }, { merge: true });
+    ACTIVE_WS_CACHE_META = { ...(ACTIVE_WS_CACHE_META || {}), wsId, updatedAt: now };
+    saveActiveWorkspaceCache();
+    updateLocalWorkspaceMeta(wsId, { fbdFiles: [], updatedAt: now });
     endCloudSync(false);
   } catch (err) {
     console.error("Cloud FBD clear error:", err);
@@ -5871,17 +5992,20 @@ async function cloudSyncPdf() {
   if (!isCloudActive()) return;
   beginCloudSync("⏳ PDF保存中...");
   try {
-    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
+    const wsId = CLOUD_STATE.wsId;
+    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
     await deleteChunksByPrefix(wsRef, "pdf_");
-    const metas = [];
-    for (const f of PDF_STORE.files) {
+    const metas = await Promise.all(PDF_STORE.files.map(async f => {
       const pid = safeDocId(f.name);
       const b64 = uint8ToBase64(f.bytes);
       const chunkCount = await writeChunkedString(wsRef, "pdf_" + pid, b64);
-      metas.push({ id: pid, name: f.name, size: f.size, storedBytes: b64.length, pageCount: f.pageCount || null, chunkCount });
-    }
-    await wsRef.set({ pdfFiles: metas, updatedAt: Date.now() }, { merge: true });
-    updateLocalWorkspaceMeta(CLOUD_STATE.wsId, { pdfFiles: metas });
+      return { id: pid, name: f.name, size: f.size, storedBytes: b64.length, pageCount: f.pageCount || null, chunkCount };
+    }));
+    const now = Date.now();
+    await wsRef.set({ pdfFiles: metas, updatedAt: now }, { merge: true });
+    ACTIVE_WS_CACHE_META = { ...(ACTIVE_WS_CACHE_META || {}), wsId, updatedAt: now };
+    saveActiveWorkspaceCache();
+    updateLocalWorkspaceMeta(wsId, { pdfFiles: metas, updatedAt: now });
     endCloudSync(false);
   } catch (err) {
     console.error("Cloud PDF sync error:", err);
@@ -5894,10 +6018,14 @@ async function cloudClearPdf() {
   if (!isCloudActive()) return;
   beginCloudSync("⏳ PDF削除中...");
   try {
-    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
+    const wsId = CLOUD_STATE.wsId;
+    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
     await deleteChunksByPrefix(wsRef, "pdf_");
-    await wsRef.set({ pdfFiles: [], updatedAt: Date.now() }, { merge: true });
-    updateLocalWorkspaceMeta(CLOUD_STATE.wsId, { pdfFiles: [] });
+    const now = Date.now();
+    await wsRef.set({ pdfFiles: [], updatedAt: now }, { merge: true });
+    ACTIVE_WS_CACHE_META = { ...(ACTIVE_WS_CACHE_META || {}), wsId, updatedAt: now };
+    saveActiveWorkspaceCache();
+    updateLocalWorkspaceMeta(wsId, { pdfFiles: [], updatedAt: now });
     endCloudSync(false);
   } catch (err) {
     console.error("Cloud PDF clear error:", err);
@@ -5981,6 +6109,7 @@ async function deleteCurrentWorkspace() {
       await batch.commit();
     }
     await wsRef.delete();
+    idbDel("ws_cache_" + delId);
 
     CLOUD_STATE.workspaces = CLOUD_STATE.workspaces.filter(w => w.id !== delId);
     if (!CLOUD_STATE.workspaces.length) {
