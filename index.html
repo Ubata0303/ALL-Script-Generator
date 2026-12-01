@@ -2162,12 +2162,12 @@
 
     <!-- Mode Switcher: Auto vs Block -->
     <div class="wt-mode-bar no-print">
-      <button type="button" class="wt-mode-btn active" id="wtModeAutoBtn" onclick="setWalkthroughMode('auto')">⚡ おまかせ自動生成</button>
-      <button type="button" class="wt-mode-btn" id="wtModeBlockBtn" onclick="setWalkthroughMode('block')">🧱 ブロック指定生成</button>
+      <button type="button" class="wt-mode-btn active" id="wtModeBlockBtn" onclick="setWalkthroughMode('block')">🧱 ブロック指定生成</button>
+      <button type="button" class="wt-mode-btn" id="wtModeAutoBtn" onclick="setWalkthroughMode('auto')">⚡ おまかせ自動生成</button>
     </div>
 
     <!-- Mode A: Existing Auto Generator -->
-    <div id="wtAutoSection">
+    <div id="wtAutoSection" style="display:none;">
       <div class="scout-card no-print">
         <div class="script-controls">
           <label class="sc-field">学校名（先頭に表示）
@@ -2205,7 +2205,7 @@
     </div>
 
     <!-- Mode B: Block Builder Generator -->
-    <div id="wtBlockSection" style="display:none;">
+    <div id="wtBlockSection">
       <div class="scout-card no-print">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
           <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
@@ -6115,7 +6115,7 @@ const WTB_BLOCK_DEFAULTS = {
 };
 
 const WTB_STATE = {
-  mode: "auto", // "auto" | "block"
+  mode: "block", // "block" | "auto"
   blocks: [
     { depth: "1st", plays: 1, hash: "R", down: "Any", playType: "Any", distMin: 0, distMax: 0, yardMin: 0, yardMax: 0 }
   ],
@@ -6384,7 +6384,7 @@ function wtBlockRenderResult() {
       <div class="wtb-row">
         <button type="button" class="wtb-btn emerald" onclick="wtBlockCopyExcelTsv(this)">📋 Excel貼付コピー (C〜I列)</button>
         <button type="button" class="wtb-btn" onclick="wtBlockDownloadXLSX()">📊 Excel(.xlsx)</button>
-        ${hasFbd ? `<button type="button" class="wtb-btn indigo" onclick="downloadScriptFbd('walkthroughBlock')" ${fbdTotalCards ? "" : "disabled"}>🏈 walkthrough.fbd（${fbdMatchedRows}/${rows.length}・${fbdTotalCards}枚）</button>` : ""}
+        ${hasFbd ? `<button type="button" class="sc-btn-fbd" style="padding:7px 12px;font-size:12.5px;" onclick="downloadScriptFbd('walkthroughBlock')" ${fbdTotalCards ? "" : "disabled"}>🏈 walkthrough.fbd（${fbdMatchedRows}/${rows.length}・${fbdTotalCards}枚）</button>` : ""}
         ${hasPdf ? `<button type="button" class="wtb-btn" style="background:#2563EB;border-color:#2563EB;color:#FFFFFF;" onclick="downloadScriptPdf('walkthroughBlock', this)" ${pdfStat.totalPages ? "" : "disabled"}>📑 walkthrough.pdf（${pdfStat.matchedRows}/${rows.length}・${pdfStat.totalPages}P）</button>` : ""}
         <button type="button" class="wtb-btn" onclick="wtBlockCopyForms(this)">📋 FORM列コピー</button>
       </div>
