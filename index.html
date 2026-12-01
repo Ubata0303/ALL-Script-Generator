@@ -2321,6 +2321,14 @@
               <option value="7+">7+</option>
             </select>
           </label>
+          <label class="pb-field">Hash
+            <select id="pbHash" style="min-width:72px;">
+              <option value="">すべて</option>
+              <option value="L">L</option>
+              <option value="M">M</option>
+              <option value="R">R</option>
+            </select>
+          </label>
           <label class="pb-field">Formation
             <div class="pb-combo">
               <input type="text" id="pbForm" autocomplete="off" placeholder="検索 / 選択" style="width:165px;">
@@ -4200,7 +4208,7 @@ function populatePracticeSearchOptions() {
   PB_PLAY_OPTIONS = [...new Set(all.map(p => p.off_play).filter(v => v && v !== "UNKNOWN"))].sort();
 }
 
-["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbType", "pbMotionShift", "pbZone"].forEach(id => {
+["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbHash", "pbType", "pbMotionShift", "pbZone"].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.onchange = () => renderPracticePool();
 });
@@ -4239,7 +4247,7 @@ function depthClass(label) {
 const pbResetBtn = document.getElementById("pbResetSearch");
 if (pbResetBtn) {
   pbResetBtn.onclick = () => {
-    ["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbForm", "pbPlay", "pbType", "pbMotionShift"].forEach(id => {
+    ["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbHash", "pbForm", "pbPlay", "pbType", "pbMotionShift"].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = "";
     });
@@ -4255,6 +4263,7 @@ function filterPracticePool() {
   const pVal = document.getElementById("pbPersonnel")?.value || "";
   const dVal = document.getElementById("pbDown")?.value || "";
   const distVal = document.getElementById("pbDist")?.value || "";
+  const hVal = document.getElementById("pbHash")?.value || "";
   const fVal = (document.getElementById("pbForm")?.value || "").trim().toLowerCase();
   const plVal = (document.getElementById("pbPlay")?.value || "").trim().toLowerCase();
   const tVal = document.getElementById("pbType")?.value || "";
@@ -4270,6 +4279,14 @@ function filterPracticePool() {
       if (distVal === "1-3" && !(p.dist >= 1 && p.dist <= 3)) return false;
       if (distVal === "4-6" && !(p.dist >= 4 && p.dist <= 6)) return false;
       if (distVal === "7+" && !(p.dist >= 7)) return false;
+    }
+    if (hVal) {
+      const ph = String(p.hash || "").trim().toUpperCase();
+      if (hVal === "M") {
+        if (ph !== "M" && ph !== "MIDDLE") return false;
+      } else if (ph !== hVal) {
+        return false;
+      }
     }
     if (fVal && !String(p.raw_form || "").toLowerCase().includes(fVal)) return false;
     if (plVal && !String(p.off_play || "").toLowerCase().includes(plVal)) return false;
@@ -4548,7 +4565,7 @@ function renderPracticeScript() {
         </tbody>
       </table>`
     : `<table class="sc-table">
-        <thead><tr><th>#</th><th>Depth</th><th>操作</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th>${hasFbd ? "<th>FBD</th>" : ""}<th>出力表記</th></tr></thead>
+        <thead><tr><th>#</th><th>Depth</th><th>操作</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th>${hasFbd ? "<th>FBD</th>" : ""}<th>出力表記</th></tr></thead>
         <tbody>
           ${rows.map((r, i) => `
             <tr>
@@ -4561,6 +4578,7 @@ function renderPracticeScript() {
                   <button type="button" class="pb-op-btn del" onclick="pbRemovePlay(${i})" title="削除">×</button>
                 </span>
               </td>
+              <td>${r.ballOn ? escapeHtml(r.ballOn) : dash}</td>
               <td>${escapeHtml(r.situation)}</td>
               <td>${r.hash ? escapeHtml(r.hash) : dash}</td>
               <td>${r.personnel ? escapeHtml(r.personnel) : dash}</td>
@@ -4892,10 +4910,15 @@ function renderPracticeHistory() {
             </summary>
             <div class="pb-hist-body">
               <table class="sc-table">
-                <thead><tr><th>#</th><th>Depth</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>出力表記</th></tr></thead>
+                <thead><tr><th>#</th><th>Depth</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>出力表記</th></tr></thead>
                 <tbody>
                   ${e.rows.map((r, ri) => {
                     const dp = r.depth || (Math.floor(ri / 4) % 2 === 0 ? "1st" : "2nd");
+                    let ballDisp = (r.ballOn !== undefined && r.ballOn !== null && r.ballOn !== "") ? String(r.ballOn) : "";
+                    if (!ballDisp && r.situation) {
+                      const m = String(r.situation).match(/&\s*(\d+)/);
+                      if (m) ballDisp = formatPracticeBallOn(null, m[1]);
+                    }
                     const srcKey = r.src || String(r.formatted || "").split("/")[0].trim();
                     const pdfPages = typeof matchPdfPages === "function" ? matchPdfPages(srcKey) : [];
                     const formattedCell = pdfPages.length > 0
@@ -4905,6 +4928,7 @@ function renderPracticeHistory() {
                     <tr>
                       <td class="num">${r.no}</td>
                       <td><span class="pb-depth ${depthClass(dp)}">${escapeHtml(dp)}</span></td>
+                      <td>${ballDisp ? escapeHtml(ballDisp) : dash}</td>
                       <td>${escapeHtml(r.situation)}</td>
                       <td>${r.hash ? escapeHtml(r.hash) : dash}</td>
                       <td>${r.personnel ? escapeHtml(r.personnel) : dash}</td>
