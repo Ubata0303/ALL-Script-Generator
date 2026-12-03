@@ -964,6 +964,113 @@
       background: #FFFFFF;
       min-width: 110px;
     }
+    /* Custom Multi-Select Dropdown for Practice Search */
+    .pb-ms {
+      position: relative;
+      display: inline-block;
+    }
+    .pb-ms-btn {
+      appearance: none;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+      padding: 6px 26px 6px 10px;
+      border: 1px solid #CBD5E1;
+      border-radius: 8px;
+      background: #FFFFFF;
+      cursor: pointer;
+      text-align: left;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 195px;
+      position: relative;
+      line-height: 1.35;
+    }
+    .pb-ms-btn::after {
+      content: "▾";
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 11px;
+      color: #64748B;
+      pointer-events: none;
+    }
+    .pb-ms-btn:hover { border-color: #94A3B8; }
+    .pb-ms-btn.active {
+      border-color: #3B82F6;
+      background: #EFF6FF;
+      color: #1D4ED8;
+    }
+    .pb-ms-btn.active::after { color: #2563EB; }
+    .pb-ms-menu {
+      display: none;
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      z-index: 70;
+      min-width: max(100%, 155px);
+      max-width: 280px;
+      max-height: 270px;
+      overflow-y: auto;
+      background: #FFFFFF;
+      border: 1px solid #CBD5E1;
+      border-radius: 10px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+      padding: 5px;
+    }
+    .pb-ms-menu.open { display: block; }
+    .pb-ms-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 6px 6px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid #E2E8F0;
+      font-size: 11px;
+      color: #64748B;
+      font-weight: 700;
+    }
+    .pb-ms-clear {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: #DC2626;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0 2px;
+    }
+    .pb-ms-clear:hover { text-decoration: underline; }
+    .pb-ms-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 7px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #0F172A;
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+    .pb-ms-item:hover { background: #F1F5F9; }
+    .pb-ms-item input[type="checkbox"] {
+      width: 14px;
+      height: 14px;
+      accent-color: #2563EB;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .pb-ms-empty {
+      padding: 8px;
+      font-size: 12px;
+      color: #94A3B8;
+      text-align: center;
+    }
     .pb-pool-wrap {
       margin-top: 14px;
       border: 1px solid #E2E8F0;
@@ -2298,37 +2405,36 @@
           <span id="pbPoolCount" style="font-size:12px;font-weight:600;color:var(--text-muted);">該当プレー: 0件</span>
         </div>
         <div class="pb-search-grid" style="gap:8px 10px;">
-          <label class="pb-field">Game
-            <select id="pbGame" style="min-width:135px;"><option value="">すべて</option></select>
-          </label>
-          <label class="pb-field">Personnel
-            <select id="pbPersonnel" style="min-width:84px;"><option value="">すべて</option></select>
-          </label>
-          <label class="pb-field">Down
-            <select id="pbDown" style="min-width:74px;">
-              <option value="">すべて</option>
-              <option value="1">1st</option>
-              <option value="2">2nd</option>
-              <option value="3">3rd</option>
-              <option value="4">4th</option>
-            </select>
-          </label>
-          <label class="pb-field">Distance
-            <select id="pbDist" style="min-width:78px;">
-              <option value="">すべて</option>
-              <option value="1-3">1-3</option>
-              <option value="4-6">4-6</option>
-              <option value="7+">7+</option>
-            </select>
-          </label>
-          <label class="pb-field">Hash
-            <select id="pbHash" style="min-width:72px;">
-              <option value="">すべて</option>
-              <option value="L">L</option>
-              <option value="M">M</option>
-              <option value="R">R</option>
-            </select>
-          </label>
+          <div class="pb-field"><span>Game</span>
+            <div class="pb-ms" id="pbMsGame">
+              <button type="button" class="pb-ms-btn" id="pbMsGameBtn" style="min-width:135px;" onclick="pbToggleMs('game', event)">すべて</button>
+              <div class="pb-ms-menu" id="pbMsGameMenu"></div>
+            </div>
+          </div>
+          <div class="pb-field"><span>Personnel</span>
+            <div class="pb-ms" id="pbMsPersonnel">
+              <button type="button" class="pb-ms-btn" id="pbMsPersonnelBtn" style="min-width:86px;" onclick="pbToggleMs('personnel', event)">すべて</button>
+              <div class="pb-ms-menu" id="pbMsPersonnelMenu"></div>
+            </div>
+          </div>
+          <div class="pb-field"><span>Down</span>
+            <div class="pb-ms" id="pbMsDown">
+              <button type="button" class="pb-ms-btn" id="pbMsDownBtn" style="min-width:78px;" onclick="pbToggleMs('down', event)">すべて</button>
+              <div class="pb-ms-menu" id="pbMsDownMenu"></div>
+            </div>
+          </div>
+          <div class="pb-field"><span>Distance</span>
+            <div class="pb-ms" id="pbMsDist">
+              <button type="button" class="pb-ms-btn" id="pbMsDistBtn" style="min-width:84px;" onclick="pbToggleMs('dist', event)">すべて</button>
+              <div class="pb-ms-menu" id="pbMsDistMenu"></div>
+            </div>
+          </div>
+          <div class="pb-field"><span>Hash</span>
+            <div class="pb-ms" id="pbMsHash">
+              <button type="button" class="pb-ms-btn" id="pbMsHashBtn" style="min-width:74px;" onclick="pbToggleMs('hash', event)">すべて</button>
+              <div class="pb-ms-menu" id="pbMsHashMenu"></div>
+            </div>
+          </div>
           <label class="pb-field">Formation
             <div class="pb-combo">
               <input type="text" id="pbForm" autocomplete="off" placeholder="検索 / 選択" style="width:165px;">
@@ -2341,27 +2447,30 @@
               <div class="pb-combo-menu" id="pbPlayMenu"></div>
             </div>
           </label>
-          <label class="pb-field">Type
-            <select id="pbType" style="min-width:74px;">
-              <option value="">すべて</option>
-              <option value="Run">Run</option>
-              <option value="Pass">Pass</option>
-            </select>
-          </label>
-          <label class="pb-field">Motion / Shift
-            <select id="pbMotionShift" style="min-width:110px;">
-              <option value="">すべて</option>
-              <option value="motion">Motion</option>
-              <option value="shift">Shift</option>
-              <option value="both">Motion-Shift</option>
-              <option value="none">なし</option>
-            </select>
-          </label>
+          <div class="pb-field"><span>Type</span>
+            <div class="pb-ms" id="pbMsType">
+              <button type="button" class="pb-ms-btn" id="pbMsTypeBtn" style="min-width:78px;" onclick="pbToggleMs('type', event)">すべて</button>
+              <div class="pb-ms-menu" id="pbMsTypeMenu"></div>
+            </div>
+          </div>
+          <div class="pb-field"><span>Motion / Shift</span>
+            <div class="pb-ms" id="pbMsMs">
+              <button type="button" class="pb-ms-btn" id="pbMsMsBtn" style="min-width:112px;" onclick="pbToggleMs('ms', event)">すべて</button>
+              <div class="pb-ms-menu" id="pbMsMsMenu"></div>
+            </div>
+          </div>
           <label class="pb-field">Ball On
             <select id="pbZone" style="min-width:112px;">
               <option value="normal" selected>Normal</option>
               <option value="rz">Red Zone</option>
               <option value="all">ALL</option>
+            </select>
+          </label>
+          <label class="pb-field">2min
+            <select id="pbTwoMin" style="min-width:96px;">
+              <option value="">すべて</option>
+              <option value="yes">2minのみ</option>
+              <option value="no">2min以外</option>
             </select>
           </label>
           <button type="button" class="sc-btn-ghost" id="pbResetSearch" style="padding:6px 10px;font-size:12px;color:#DC2626;">条件リセット</button>
@@ -2604,6 +2713,13 @@ async function handleExcelFile(file) {
         return k === "OFFFORM(B)" || k === "FORMATIONB";
       });
       d.shift = (formBIdx >= 0 && r[formBIdx] != null) ? String(r[formBIdx]).trim() : "";
+
+      // Capture 2min column (case/space-insensitive)
+      const twoMinIdx = head.findIndex(h => {
+        const k = h.replace(/[\s\-_]+/g, "");
+        return k === "2MIN" || k === "2MINUTE";
+      });
+      d.two_min = (twoMinIdx >= 0 && r[twoMinIdx] != null) ? String(r[twoMinIdx]).trim() : "";
 
       const opp = d.opp_team || cleanName || "Game";
       d.game = opp;
@@ -2912,6 +3028,7 @@ function setupDataset(json) {
       raw_form: String(p.form ?? p["OFF FORM"] ?? "").trim(),
       motion: String(p.motion ?? p["MOTION"] ?? "").trim(),
       shift: String(p.shift ?? p["OFF FORM(B)"] ?? p["OFF FORM (B)"] ?? "").trim(),
+      two_min: String(p.two_min ?? p["2min"] ?? p["2MIN"] ?? "").trim(),
       off_play: String(p.off_play || p["OFF PLAY"] || "UNKNOWN").trim(),
       type: type,
       play_type_d: String(p.play_type_d || p["PLAY TYPE (D)"] || type || "").trim(),
@@ -4181,37 +4298,150 @@ function wireComboBox(inputId, menuId, getOptions) {
 wireComboBox("pbForm", "pbFormMenu", () => PB_FORM_OPTIONS);
 wireComboBox("pbPlay", "pbPlayMenu", () => PB_PLAY_OPTIONS);
 
+const PB_MS_CONFIG = {
+  game:      { btnId: "pbMsGameBtn",      menuId: "pbMsGameMenu",      options: [] },
+  personnel: { btnId: "pbMsPersonnelBtn", menuId: "pbMsPersonnelMenu", options: [] },
+  down:      { btnId: "pbMsDownBtn",      menuId: "pbMsDownMenu",      options: [
+    { value: "1", label: "1st" }, { value: "2", label: "2nd" }, { value: "3", label: "3rd" }, { value: "4", label: "4th" }
+  ]},
+  dist:      { btnId: "pbMsDistBtn",      menuId: "pbMsDistMenu",      options: [
+    { value: "1-3", label: "1-3" }, { value: "4-6", label: "4-6" }, { value: "7+", label: "7+" }
+  ]},
+  hash:      { btnId: "pbMsHashBtn",      menuId: "pbMsHashMenu",      options: [
+    { value: "L", label: "L" }, { value: "M", label: "M" }, { value: "R", label: "R" }
+  ]},
+  type:      { btnId: "pbMsTypeBtn",      menuId: "pbMsTypeMenu",      options: [
+    { value: "Run", label: "Run" }, { value: "Pass", label: "Pass" }
+  ]},
+  ms:        { btnId: "pbMsMsBtn",        menuId: "pbMsMsMenu",        options: [
+    { value: "motion", label: "Motion" }, { value: "shift", label: "Shift" },
+    { value: "both", label: "Motion-Shift" }, { value: "none", label: "なし" }
+  ]}
+};
+
+const PB_MULTI_FILTERS = {
+  game: new Set(),
+  personnel: new Set(),
+  down: new Set(),
+  dist: new Set(),
+  hash: new Set(),
+  type: new Set(),
+  ms: new Set()
+};
+
+function pbRenderMs(key) {
+  const cfg = PB_MS_CONFIG[key];
+  const set = PB_MULTI_FILTERS[key];
+  if (!cfg || !set) return;
+  const btn = document.getElementById(cfg.btnId);
+  const menu = document.getElementById(cfg.menuId);
+  if (btn) {
+    if (set.size === 0) {
+      btn.textContent = "すべて";
+      btn.classList.remove("active");
+    } else {
+      const labels = cfg.options.filter(o => set.has(o.value)).map(o => o.label);
+      if (labels.length === 1) {
+        btn.textContent = labels[0];
+      } else if (labels.length <= 2 && labels.join(", ").length <= 14) {
+        btn.textContent = labels.join(", ");
+      } else {
+        btn.textContent = `${labels.length}件選択`;
+      }
+      btn.classList.add("active");
+    }
+  }
+  if (menu) {
+    if (!cfg.options.length) {
+      menu.innerHTML = '<div class="pb-ms-empty">項目なし</div>';
+    } else {
+      menu.innerHTML = `
+        <div class="pb-ms-head">
+          <span>複数選択可</span>
+          ${set.size ? `<button type="button" class="pb-ms-clear" onclick="pbClearMs('${key}', event)">クリア</button>` : ""}
+        </div>
+        ${cfg.options.map(o => `
+          <label class="pb-ms-item" onclick="event.stopPropagation();">
+            <input type="checkbox" ${set.has(o.value) ? "checked" : ""} onchange="pbToggleMsVal('${key}', '${escapeJs(o.value)}', this.checked)">
+            <span>${escapeHtml(o.label)}</span>
+          </label>
+        `).join("")}
+      `;
+    }
+  }
+}
+
+window.pbToggleMs = function(key, ev) {
+  if (ev) ev.stopPropagation();
+  const cfg = PB_MS_CONFIG[key];
+  if (!cfg) return;
+  const menu = document.getElementById(cfg.menuId);
+  if (!menu) return;
+  const wasOpen = menu.classList.contains("open");
+  Object.keys(PB_MS_CONFIG).forEach(k => {
+    const m = document.getElementById(PB_MS_CONFIG[k].menuId);
+    if (m) m.classList.remove("open");
+  });
+  if (!wasOpen) {
+    pbRenderMs(key);
+    menu.classList.add("open");
+  }
+};
+
+window.pbToggleMsVal = function(key, val, checked) {
+  const set = PB_MULTI_FILTERS[key];
+  if (!set) return;
+  if (checked) set.add(val);
+  else set.delete(val);
+  pbRenderMs(key);
+  renderPracticePool();
+};
+
+window.pbClearMs = function(key, ev) {
+  if (ev) ev.stopPropagation();
+  const set = PB_MULTI_FILTERS[key];
+  if (!set) return;
+  set.clear();
+  pbRenderMs(key);
+  renderPracticePool();
+};
+
+document.addEventListener("click", e => {
+  if (!e.target.closest || !e.target.closest(".pb-ms")) {
+    Object.keys(PB_MS_CONFIG).forEach(k => {
+      const m = document.getElementById(PB_MS_CONFIG[k].menuId);
+      if (m) m.classList.remove("open");
+    });
+  }
+});
+
+Object.keys(PB_MS_CONFIG).forEach(k => pbRenderMs(k));
+
 function populatePracticeSearchOptions() {
   const all = getPracticeOffensePlays();
 
-  const fillSelect = (id, items) => {
-    const sel = document.getElementById(id);
-    if (!sel) return;
-    const prev = sel.value;
-    sel.innerHTML = '<option value="">すべて</option>' + items.map(v =>
-      `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`
-    ).join("");
-    if (items.includes(prev)) sel.value = prev;
-  };
-
   const games = [...new Set(all.map(p => p.game).filter(Boolean))].sort();
-  fillSelect("pbGame", games);
+  PB_MS_CONFIG.game.options = games.map(v => ({ value: v, label: v }));
+  [...PB_MULTI_FILTERS.game].forEach(v => { if (!games.includes(v)) PB_MULTI_FILTERS.game.delete(v); });
+  pbRenderMs("game");
 
   const personnels = [...new Set(all.map(p => p.personnel).filter(Boolean))].sort((a, b) => {
     const na = parseInt(a, 10), nb = parseInt(b, 10);
     if (!isNaN(na) && !isNaN(nb)) return na - nb || a.localeCompare(b);
     return a.localeCompare(b);
   });
-  fillSelect("pbPersonnel", personnels);
+  PB_MS_CONFIG.personnel.options = personnels.map(v => ({ value: v, label: v }));
+  [...PB_MULTI_FILTERS.personnel].forEach(v => { if (!personnels.includes(v)) PB_MULTI_FILTERS.personnel.delete(v); });
+  pbRenderMs("personnel");
 
   PB_FORM_OPTIONS = [...new Set(all.map(p => p.raw_form).filter(Boolean))].sort();
   PB_PLAY_OPTIONS = [...new Set(all.map(p => p.off_play).filter(v => v && v !== "UNKNOWN"))].sort();
 }
 
-["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbHash", "pbType", "pbMotionShift", "pbZone"].forEach(id => {
-  const el = document.getElementById(id);
-  if (el) el.onchange = () => renderPracticePool();
-});
+const pbZoneEl = document.getElementById("pbZone");
+if (pbZoneEl) pbZoneEl.onchange = () => renderPracticePool();
+const pbTwoMinEl = document.getElementById("pbTwoMin");
+if (pbTwoMinEl) pbTwoMinEl.onchange = () => renderPracticePool();
 const pbDepthUnitEl = document.getElementById("pbDepthUnit");
 if (pbDepthUnitEl) {
   pbDepthUnitEl.oninput = () => renderPracticeScript();
@@ -4247,7 +4477,11 @@ function depthClass(label) {
 const pbResetBtn = document.getElementById("pbResetSearch");
 if (pbResetBtn) {
   pbResetBtn.onclick = () => {
-    ["pbGame", "pbPersonnel", "pbDown", "pbDist", "pbHash", "pbForm", "pbPlay", "pbType", "pbMotionShift"].forEach(id => {
+    Object.keys(PB_MULTI_FILTERS).forEach(k => {
+      PB_MULTI_FILTERS[k].clear();
+      pbRenderMs(k);
+    });
+    ["pbForm", "pbPlay", "pbTwoMin"].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = "";
     });
@@ -4259,45 +4493,43 @@ if (pbResetBtn) {
 
 function filterPracticePool() {
   const all = getPracticeOffensePlays();
-  const gVal = document.getElementById("pbGame")?.value || "";
-  const pVal = document.getElementById("pbPersonnel")?.value || "";
-  const dVal = document.getElementById("pbDown")?.value || "";
-  const distVal = document.getElementById("pbDist")?.value || "";
-  const hVal = document.getElementById("pbHash")?.value || "";
+  const gSet = PB_MULTI_FILTERS.game;
+  const pSet = PB_MULTI_FILTERS.personnel;
+  const dSet = PB_MULTI_FILTERS.down;
+  const distSet = PB_MULTI_FILTERS.dist;
+  const hSet = PB_MULTI_FILTERS.hash;
+  const tSet = PB_MULTI_FILTERS.type;
+  const msSet = PB_MULTI_FILTERS.ms;
   const fVal = (document.getElementById("pbForm")?.value || "").trim().toLowerCase();
   const plVal = (document.getElementById("pbPlay")?.value || "").trim().toLowerCase();
-  const tVal = document.getElementById("pbType")?.value || "";
-  const msVal = document.getElementById("pbMotionShift")?.value || "";
   const zoneVal = document.getElementById("pbZone")?.value || "normal";
+  const twoMinVal = document.getElementById("pbTwoMin")?.value || "";
 
   return all.filter(p => {
-    if (gVal && p.game !== gVal) return false;
-    if (pVal && p.personnel !== pVal) return false;
-    if (dVal && String(p.dn) !== dVal) return false;
-    if (distVal) {
+    if (gSet.size && !gSet.has(p.game)) return false;
+    if (pSet.size && !pSet.has(p.personnel)) return false;
+    if (dSet.size && !dSet.has(String(p.dn))) return false;
+    if (distSet.size) {
       if (p.dist == null) return false;
-      if (distVal === "1-3" && !(p.dist >= 1 && p.dist <= 3)) return false;
-      if (distVal === "4-6" && !(p.dist >= 4 && p.dist <= 6)) return false;
-      if (distVal === "7+" && !(p.dist >= 7)) return false;
+      const distMatch =
+        (distSet.has("1-3") && p.dist >= 1 && p.dist <= 3) ||
+        (distSet.has("4-6") && p.dist >= 4 && p.dist <= 6) ||
+        (distSet.has("7+") && p.dist >= 7);
+      if (!distMatch) return false;
     }
-    if (hVal) {
+    if (hSet.size) {
       const ph = String(p.hash || "").trim().toUpperCase();
-      if (hVal === "M") {
-        if (ph !== "M" && ph !== "MIDDLE") return false;
-      } else if (ph !== hVal) {
-        return false;
-      }
+      const normH = ph === "MIDDLE" ? "M" : ph;
+      if (!hSet.has(normH)) return false;
     }
     if (fVal && !String(p.raw_form || "").toLowerCase().includes(fVal)) return false;
     if (plVal && !String(p.off_play || "").toLowerCase().includes(plVal)) return false;
-    if (tVal && p.type !== tVal) return false;
-    if (msVal) {
+    if (tSet.size && !tSet.has(p.type)) return false;
+    if (msSet.size) {
       const hasMotion = Boolean(String(p.motion || "").trim());
       const hasShift = Boolean(String(p.shift || "").trim());
-      if (msVal === "motion" && !(hasMotion && !hasShift)) return false;
-      if (msVal === "shift" && !(!hasMotion && hasShift)) return false;
-      if (msVal === "both" && !(hasMotion && hasShift)) return false;
-      if (msVal === "none" && !(!hasMotion && !hasShift)) return false;
+      const cat = hasMotion && hasShift ? "both" : (hasMotion ? "motion" : (hasShift ? "shift" : "none"));
+      if (!msSet.has(cat)) return false;
     }
     if (zoneVal) {
       const hasY = (p.yard_ln !== null && p.yard_ln !== undefined && !isNaN(p.yard_ln));
@@ -4305,6 +4537,11 @@ function filterPracticePool() {
       const isRz = (toGoal !== null && toGoal >= 1 && toGoal <= 20);
       if (zoneVal === "rz" && !isRz) return false;
       if (zoneVal === "normal" && isRz) return false;
+    }
+    if (twoMinVal) {
+      const has2min = Boolean(String(p.two_min || "").trim());
+      if (twoMinVal === "yes" && !has2min) return false;
+      if (twoMinVal === "no" && has2min) return false;
     }
     return true;
   });
